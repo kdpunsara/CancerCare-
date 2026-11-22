@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/prescription_access.php';
 
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'doctor') {
     header("Location: ../../login.php");
@@ -15,6 +16,9 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $action = $_POST['action'] ?? '';
+if (in_array($action, array('delete_prescription', 'remove_prescription_item', 'update_prescription', 'save_prescription'), true)) {
+    ensurePrescriptionEditWindowTable($conn);
+}
 
 switch ($action) {
                // --- ACTION: ADD A MOTIVATION RESOURCE ---
@@ -181,12 +185,21 @@ switch ($action) {
 
         $conn->begin_transaction();
         try {
-            $stmt_verify = $conn->prepare("SELECT prescription_id FROM Prescription WHERE prescription_id = ? AND doctor_user_id = ?");
+            $stmt_verify = $conn->prepare("SELECT p.prescription_id
+                                           FROM Prescription p
+                                           INNER JOIN PrescriptionEditWindow pe ON pe.prescription_id = p.prescription_id
+                                           WHERE p.prescription_id = ?
+                                             AND p.doctor_user_id = ?
+                                             AND pe.created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+                                             AND pe.created_at <= NOW()
+                                           FOR UPDATE");
             $stmt_verify->bind_param("ii", $prescription_id, $doctor_id);
             $stmt_verify->execute();
 
             if ($stmt_verify->get_result()->num_rows === 0) {
-                throw new Exception('Prescription not found or not owned by doctor.');
+                $conn->rollback();
+                header("Location: views/doctor_prescription.php?view=" . $prescription_id . "&error=rx_locked");
+                exit();
             }
 
             $stmt_items = $conn->prepare("DELETE FROM PrescriptionItem WHERE prescription_id = ?");
@@ -212,9 +225,16 @@ switch ($action) {
         if ($prescription_id > 0 && $item_id > 0) {
             $stmt = $conn->prepare("DELETE pi FROM PrescriptionItem pi
                 INNER JOIN Prescription p ON p.prescription_id = pi.prescription_id
-                WHERE pi.item_id = ? AND pi.prescription_id = ? AND p.doctor_user_id = ?");
+                INNER JOIN PrescriptionEditWindow pe ON pe.prescription_id = p.prescription_id
+                WHERE pi.item_id = ? AND pi.prescription_id = ? AND p.doctor_user_id = ?
+                  AND pe.created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+                  AND pe.created_at <= NOW()");
             $stmt->bind_param("iii", $item_id, $prescription_id, $doctor_id);
             $stmt->execute();
+            if ($stmt->affected_rows === 0) {
+                header("Location: views/doctor_prescription.php?view=" . $prescription_id . "&error=rx_locked");
+                exit();
+            }
         }
 
         header("Location: views/doctor_prescription.php?view=" . $prescription_id);
@@ -231,12 +251,8 @@ switch ($action) {
             exit();
         }
 
-        $stmt_verify = $conn->prepare("SELECT prescription_id FROM Prescription WHERE prescription_id = ? AND doctor_user_id = ?");
-        $stmt_verify->bind_param("ii", $prescription_id, $doctor_id);
-        $stmt_verify->execute();
-
-        if ($stmt_verify->get_result()->num_rows === 0) {
-            header("Location: views/doctor_prescription.php?error=invalid_prescription");
+        if (!prescriptionCanBeEdited($conn, $prescription_id, $doctor_id)) {
+            header("Location: views/doctor_prescription.php?view=" . $prescription_id . "&error=rx_locked");
             exit();
         }
 
@@ -339,6 +355,12 @@ switch ($action) {
             $stmt->bind_param("iis", $patient_id, $doctor_id, $diagnosis_notes);
             $stmt->execute();
             $new_rx_id = $conn->insert_id;
+
+            $stmt_created = $conn->prepare("INSERT INTO PrescriptionEditWindow (prescription_id, created_at) VALUES (?, NOW())");
+            $stmt_created->bind_param("i", $new_rx_id);
+            if (!$stmt_created->execute()) {
+                throw new Exception('Could not record prescription creation time.');
+            }
 
             if (!empty($_POST['medicine_name'])) {
                 $sql_item = "INSERT INTO PrescriptionItem (prescription_id, medicine_id, dosage, frequency, duration, instructions)

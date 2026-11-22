@@ -1,29 +1,20 @@
 <?php
 session_start();
 require_once __DIR__ . '/../../../config/database.php';
+require_once __DIR__ . '/../prescription_access.php';
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'doctor') {
     header("Location: ../../../login.php");
     exit();
 }
 
 $doctor_id = $_SESSION['user_id'];
-
-// ---- Stats ----
-$stmt_stats = $conn->prepare("SELECT 
-        COUNT(*) AS total,
-        SUM(status = 'active') AS active_count,
-        SUM(MONTH(prescription_date) = MONTH(CURDATE()) AND YEAR(prescription_date) = YEAR(CURDATE())) AS month_count
-      FROM Prescription WHERE doctor_user_id = ?");
-$stmt_stats->bind_param("i", $doctor_id);
-$stmt_stats->execute();
-$stats = $stmt_stats->get_result()->fetch_assoc();
+ensurePrescriptionEditWindowTable($conn);
 
 // ---- Filters (GET) ----
 $search        = isset($_GET['search']) ? trim($_GET['search']) : '';
-$status_filter = isset($_GET['status']) ? $_GET['status'] : '';
 $date_range    = isset($_GET['range']) ? $_GET['range'] : '';
 
-$sql = "SELECT p.prescription_id, p.prescription_date, p.status,
+$sql = "SELECT p.prescription_id, p.prescription_date,
                pt.user_id AS patient_user_id, pt.first_name, pt.last_name,
                (SELECT COUNT(*) FROM PrescriptionItem pi WHERE pi.prescription_id = p.prescription_id) AS item_count,
                (SELECT GROUP_CONCAT(m.medicine_name SEPARATOR ', ')
@@ -42,12 +33,6 @@ if ($search !== '') {
     $like = "%$search%";
     $params[] = $like; $params[] = $like; $params[] = $like;
     $types .= "sss";
-}
-
-if (in_array($status_filter, ['active', 'completed', 'cancelled'], true)) {
-    $sql .= " AND p.status = ?";
-    $params[] = $status_filter;
-    $types .= "s";
 }
 
 if ($date_range === 'today') {
@@ -77,10 +62,13 @@ $view_prescription = null;
 $view_items = [];
 
 if ($view_prescription_id > 0) {
-    $stmt_view = $conn->prepare("SELECT p.prescription_id, p.patient_user_id, p.prescription_date, p.status, p.diagnosis_notes,
-                              pt.user_id, pt.first_name, pt.last_name, pt.dob, pt.gender, pt.blood_group, pt.allergies
+    $stmt_view = $conn->prepare("SELECT p.prescription_id, p.patient_user_id, p.prescription_date, p.diagnosis_notes,
+                              pt.user_id, pt.first_name, pt.last_name, pt.dob, pt.gender, pt.blood_group, pt.allergies,
+                              CASE WHEN pe.created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+                                         AND pe.created_at <= NOW() THEN 1 ELSE 0 END AS can_edit
                               FROM Prescription p
                               JOIN Patient pt ON pt.user_id = p.patient_user_id
+                              LEFT JOIN PrescriptionEditWindow pe ON pe.prescription_id = p.prescription_id
                               WHERE p.prescription_id = ? AND p.doctor_user_id = ?");
     $stmt_view->bind_param("ii", $view_prescription_id, $doctor_id);
     $stmt_view->execute();
@@ -108,17 +96,9 @@ if ($patient_input > 0) {
     if (!$patient) $patient_not_found = true;
 }
 
-if (isset($_GET['error'])) $modal_open = true;
+if (isset($_GET['error']) && $view_prescription_id <= 0) $modal_open = true;
 
 $medicines = $conn->query("SELECT medicine_id, medicine_name, generic_name FROM Medicine ORDER BY medicine_name ASC")->fetch_all(MYSQLI_ASSOC);
-
-function statusBadge($status) {
-    switch ($status) {
-        case 'active':    return 'badge-active';
-        case 'completed': return 'badge-done';
-        default:          return 'badge-pending';
-    }
-}
 
 function calculateAge($dob) {
     return date_diff(date_create($dob), date_create('today'))->y;
@@ -275,41 +255,16 @@ function calculateAge($dob) {
                     </div>
                 <?php endif; ?>
 
-                <!-- Statistics -->
-                <div class="stat-grid">
-                    <div class="card stat-card">
-                        <div class="stat-icon stat-icon-teal"><span class="icon icon-prescriptions"></span></div>
-                        <p class="stat-label">Total Prescriptions</p>
-                        <h3 class="stat-value"><?php echo intval($stats['total']); ?></h3>
-                    </div>
-                    <div class="card stat-card">
-                        <div class="stat-icon stat-icon-amber"><span class="icon icon-records"></span></div>
-                        <p class="stat-label">Currently Active</p>
-                        <h3 class="stat-value"><?php echo intval($stats['active_count']); ?></h3>
-                    </div>
-                    <div class="card stat-card">
-                        <div class="stat-icon stat-icon-blue"><span class="icon icon-appointments"></span></div>
-                        <p class="stat-label">Issued This Month</p>
-                        <h3 class="stat-value"><?php echo intval($stats['month_count']); ?></h3>
-                    </div>
-                </div>
+              
 
                 <!-- Search & Filters -->
                 <div class="card wide-card">
                     <form method="GET" action="doctor_prescription.php" class="rx-filter-form">
                         <div class="form-field">
                             <label>Search Prescriptions</label>
-                            <input type="text" name="search" value="<?php echo htmlspecialchars($search); ?>" placeholder="Search by patient name or Rx ID...">
+                            <input type="text" name="search" style="width:100%;" value="<?php echo htmlspecialchars($search); ?>" placeholder="Search by patient name or Rx ID...">
                         </div>
-                        <div class="form-field">
-                            <label>Status</label>
-                            <select name="status">
-                                <option value="">All Statuses</option>
-                                <option value="active"    <?php echo $status_filter === 'active' ? 'selected' : ''; ?>>Active</option>
-                                <option value="completed" <?php echo $status_filter === 'completed' ? 'selected' : ''; ?>>Completed</option>
-                                <option value="cancelled" <?php echo $status_filter === 'cancelled' ? 'selected' : ''; ?>>Cancelled</option>
-                            </select>
-                        </div>
+                       
                         <div class="form-field">
                             <label>Date Range</label>
                             <select name="range">
@@ -320,7 +275,7 @@ function calculateAge($dob) {
                             </select>
                         </div>
                         <div class="form-field form-field-action">
-                            <button type="submit" class="btn-primary">Filter</button>
+                            <button type="submit" class="btn-primary" style="width: 80px;">Filter</button>
                         </div>
                     </form>
                 </div>
@@ -339,14 +294,14 @@ function calculateAge($dob) {
                                     <th>Date Issued</th>
                                     <th>Patient</th>
                                     <th>Medications</th>
-                                    <th>Status</th>
+                                
                                     <th>Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (empty($prescriptions)): ?>
                                     <tr>
-                                        <td colspan="6" style="text-align: center; padding: 20px; color: var(--text-muted);">No prescriptions found.</td>
+                                        <td colspan="5" style="text-align: center; padding: 20px; color: var(--text-muted);">No prescriptions found.</td>
                                     </tr>
                                 <?php else: ?>
                                     <?php foreach ($prescriptions as $rx): ?>
@@ -363,7 +318,7 @@ function calculateAge($dob) {
                                                     <?php echo $rx['medicine_names'] ? htmlspecialchars($rx['medicine_names']) : 'Voided by doctor'; ?>
                                                 </span>
                                             </td>
-                                            <td><span class="badge <?php echo statusBadge($rx['status']); ?>"><?php echo ucfirst($rx['status']); ?></span></td>
+                                          
                                             <td><a href="doctor_prescription.php?view=<?php echo $rx['prescription_id']; ?>" class="link-action">View</a></td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -558,10 +513,33 @@ function calculateAge($dob) {
                     <p class="panel-note">
                         Rx ID: RX-<?php echo str_pad($view_prescription['prescription_id'], 4, '0', STR_PAD_LEFT); ?> &bull;
                         Date: <?php echo date('M d, Y', strtotime($view_prescription['prescription_date'])); ?> &bull;
-                        Status: <span class="badge <?php echo statusBadge($view_prescription['status']); ?>"><?php echo ucfirst($view_prescription['status']); ?></span>
                     </p>
                 </div>
 
+                <?php if (empty($view_prescription['can_edit'])): ?>
+                    <p class="panel-note" style="color: var(--text-muted); margin-bottom: 16px;">
+                        Prescriptions can only be edited or deleted within 15 minutes of being added. This prescription is read-only.
+                    </p>
+                    <div class="panel">
+                        <p><strong>Diagnosis / Clinical Notes</strong><br><?php echo nl2br(htmlspecialchars($view_prescription['diagnosis_notes'] ?? '')); ?></p>
+                        <p class="form-section-label">Medicines</p>
+                        <?php if (empty($view_items)): ?>
+                            <p class="panel-note">No medicines attached to this prescription.</p>
+                        <?php else: ?>
+                            <?php foreach ($view_items as $index => $item): ?>
+                                <div class="medicine-row" style="margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--border);">
+                                    <strong><?php echo $index + 1; ?>. <?php echo htmlspecialchars($item['medicine_name']); ?></strong>
+                                    <p class="panel-note">
+                                        Dosage: <?php echo htmlspecialchars($item['dosage']); ?> &bull;
+                                        Frequency: <?php echo htmlspecialchars($item['frequency']); ?> &bull;
+                                        Duration: <?php echo htmlspecialchars($item['duration']); ?><br>
+                                        Instructions: <?php echo htmlspecialchars($item['instructions']); ?>
+                                    </p>
+                                </div>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </div>
+                <?php else: ?>
                 <form method="POST" action="../doctor_actions.php">
                     <input type="hidden" name="action" value="update_prescription">
                     <input type="hidden" name="prescription_id" value="<?php echo $view_prescription['prescription_id']; ?>">
@@ -642,6 +620,7 @@ function calculateAge($dob) {
                     <input type="hidden" name="action" value="delete_prescription">
                     <input type="hidden" name="prescription_id" value="<?php echo $view_prescription['prescription_id']; ?>">
                 </form>
+                <?php endif; ?>
             </div>
         </div>
     </div>

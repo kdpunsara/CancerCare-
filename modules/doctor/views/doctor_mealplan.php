@@ -285,7 +285,7 @@ $palette = ['#4f6ef7', '#7c3aed', '#d97706', '#0d9488', '#059669', '#101a33'];
                             <div class="cancer-type-meta">
                                 <span> <?php echo intval($t['duration_days']); ?>-day plan</span>
                                 <span> <?php echo intval($t['meals_per_day']); ?> meals/day</span>
-                                <span> <?php echo intval($t['patients_using']); ?> patients using</span>
+                                
                             </div>
                         </a>
                     <?php endforeach; ?>

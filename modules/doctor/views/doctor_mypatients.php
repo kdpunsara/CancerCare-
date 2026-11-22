@@ -85,19 +85,7 @@ function calculateAge($dob) {
 
             <div class="content">
 
-                <!-- Statistics -->
-                <div class="stat-grid" style="grid-template-columns: repeat(2, 1fr);">
-                    <div class="card stat-card">
-                        <div class="stat-icon stat-icon-amber"><span class="icon icon-records"></span></div>
-                        <p class="stat-label">Total Patients</p>
-                        <h3 class="stat-value"><?php echo $total_patients; ?></h3>
-                    </div>
-                    <div class="card stat-card">
-                        <div class="stat-icon stat-icon-yellow"><span class="icon icon-bell"></span></div>
-                        <p class="stat-label">Stage III &amp; IV</p>
-                        <h3 class="stat-value"><?php echo $advanced_count; ?></h3>
-                    </div>
-                </div>
+              
 
                 <!-- Search & Filters -->
                 <div class="card wide-card">
