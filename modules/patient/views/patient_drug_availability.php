@@ -1,12 +1,40 @@
 <?php
 require_once __DIR__ . '/../patient_data.php';
 
+$pharmacy_data = patient_load_pharmacy_data($conn);
+$registered_pharmacies = $pharmacy_data[0];
+$pharmacy_inventory = $pharmacy_data[1];
 $search = trim(isset($_GET['q']) ? $_GET['q'] : '');
 $total_medications = 0;
 $in_stock = 0;
 $low_stock = 0;
 $out_of_stock = 0;
-$medicines = [];
+$medicines = array_values(array_filter($pharmacy_inventory, function ($medicine) use ($search) {
+    if ($search === '') {
+        return true;
+    }
+
+    $searchable = implode(' ', array(
+        $medicine['medicine_name'],
+        $medicine['generic_name'],
+        $medicine['category'],
+        $medicine['pharmacy_name'],
+        $medicine['address']
+    ));
+    return stripos($searchable, $search) !== false;
+}));
+
+$total_medications = count($medicines);
+foreach ($medicines as $medicine) {
+    $quantity = (int) $medicine['quantity'];
+    if ($quantity <= 0) {
+        $out_of_stock++;
+    } elseif ($quantity <= 20) {
+        $low_stock++;
+    } else {
+        $in_stock++;
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -87,7 +115,7 @@ $medicines = [];
       <div class="topbar-left">
         <div>
           <h2>Drug Availability</h2>
-          <p class="date">Check current medication stock at the hospital pharmacy</p>
+          <p class="date">Find registered pharmacies, their locations, and current medication stock</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -109,7 +137,7 @@ $medicines = [];
           </div>
           <button type="submit" class="search-btn">Search</button>
         </form>
-        <p class="search-note">Search looks up medications by name from the pharmacy list below.</p>
+        <p class="search-note">Search by medicine, category, pharmacy name, or location. Stock includes unexpired inventory only.</p>
 
         <div class="table-wrap">
           <table class="data-table">
@@ -118,7 +146,8 @@ $medicines = [];
                 <th>Medication</th>
                 <th>Category</th>
                 <th>Quantity</th>
-                <th>Pharmacy Location</th>
+                <th>Pharmacy</th>
+                <th>Location</th>
                 <th>Last Updated</th>
                 <th>Status</th>
               </tr>
@@ -126,7 +155,7 @@ $medicines = [];
             <tbody>
               <?php if (count($medicines) === 0): ?>
                 <tr>
-                  <td colspan="6">No medications found.</td>
+                  <td colspan="7">No matching pharmacy inventory found.</td>
                 </tr>
               <?php else: ?>
                 <?php foreach ($medicines as $medicine): ?>
@@ -147,7 +176,8 @@ $medicines = [];
                     <td class="med-name"><?= htmlspecialchars($medicine['medicine_name']) ?></td>
                     <td><?= htmlspecialchars(isset($medicine['category']) ? $medicine['category'] : '') ?></td>
                     <td><?= $quantity ?></td>
-                    <td><?= htmlspecialchars(isset($medicine['pharmacy_location']) ? $medicine['pharmacy_location'] : '') ?></td>
+                    <td><?= htmlspecialchars($medicine['pharmacy_name'], ENT_QUOTES, 'UTF-8') ?></td>
+                    <td><?= htmlspecialchars($medicine['address'] ?: 'Location not provided', ENT_QUOTES, 'UTF-8') ?></td>
                     <td><?= htmlspecialchars(isset($medicine['last_updated']) ? $medicine['last_updated'] : '') ?></td>
                     <td><span class="badge <?= $badge ?>"><?= $status ?></span></td>
                   </tr>
@@ -158,10 +188,34 @@ $medicines = [];
         </div>
       </div>
 
+      <div class="card list-card wide-card">
+        <div class="list-card-header">
+          <h3>Registered Pharmacies</h3>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>Pharmacy</th><th>Location</th></tr>
+            </thead>
+            <tbody>
+              <?php if (empty($registered_pharmacies)): ?>
+                <tr><td colspan="2">No active pharmacies are registered.</td></tr>
+              <?php else: ?>
+                <?php foreach ($registered_pharmacies as $pharmacy): ?>
+                  <tr>
+                    <td class="med-name"><?= htmlspecialchars($pharmacy['pharmacy_name'], ENT_QUOTES, 'UTF-8') ?></td>
+                    <td><?= htmlspecialchars($pharmacy['address'] ?: 'Location not provided', ENT_QUOTES, 'UTF-8') ?></td>
+                  </tr>
+                <?php endforeach; ?>
+              <?php endif; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="card panel">
         <h4 class="panel-title">Prescription Pickup</h4>
-        <p class="panel-note">Medications marked <strong>Low Stock</strong> or <strong>Out of Stock</strong> may take an extra day to dispense.
-        Call the Main Pharmacy at <strong>+94 37 222 4420</strong> before your visit to confirm availability.</p>
+        <p class="panel-note">Stock levels are based on current, unexpired pharmacy inventory and may change. Please contact the pharmacy directly to confirm availability before visiting.</p>
       </div>
     </section>
   </main>
