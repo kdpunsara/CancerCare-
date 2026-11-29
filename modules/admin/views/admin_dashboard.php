@@ -72,7 +72,7 @@ $monthly_reports = intval($stmt_rep->get_result()->fetch_assoc()['c']);
                         <a class="appointment-item" href="operations.html">
                             <div class="appointment-info">
                                 <p class="appointment-name">Monitor Operations</p>
-                                <p class="appointment-desc">Track transport schedules, donations and pharmacy activity</p>
+                                <p class="appointment-desc">Track donations and pharmacy activity</p>
                             </div>
                             <span class="link-action">Open</span>
                         </a>

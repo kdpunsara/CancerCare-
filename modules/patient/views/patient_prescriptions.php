@@ -113,10 +113,6 @@ foreach ($prescriptions as $prescription) {
           <span class="icon icon-wellness" aria-hidden="true"></span>
           <span class="nav-text">Wellness & Meals</span>
         </a></li>
-        <li><a href="patient_transport.php" class="nav-item" title="Transport">
-          <span class="icon icon-transport" aria-hidden="true"></span>
-          <span class="nav-text">Transport</span>
-        </a></li>
         <li><a href="patient_drug_availability.php" class="nav-item" title="Drug Availability">
           <span class="icon icon-drug" aria-hidden="true"></span>
           <span class="nav-text">Drug Availability</span>
