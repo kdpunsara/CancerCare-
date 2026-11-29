@@ -641,8 +641,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                 </button>
             </form>
             <div class="registration-cta">
-                <p>New patient?</p>
-                <a href="modules/patient/views/patient_register.php" class="btn-register">Create a new patient account</a>
+                <p><b>New patient?</b></p>
+                <a href="modules/patient/views/patient_register.php" class="btn-login">Create a new patient account</a>
             </div>
             <?php if (($_GET["msg"] ?? "") === "registration_success"): ?><p role="status">Account created. Sign in using your email address.</p><?php endif; ?>
 

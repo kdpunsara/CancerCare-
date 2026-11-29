@@ -11,7 +11,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['action'])) {
     $action = $_POST['action'] ?? $_GET['action'] ?? '';
 
     switch ($action) {
-        
+                // --- ACTION: GENERATE HOSPITAL REPORT (View / PDF / CSV) ---
+        case 'generate_report':
+            require_once __DIR__ . '/report_builder.php';
+
+            $type   = $_GET['report'] ?? 'system_summary';
+            $format = $_GET['format'] ?? 'view';
+            $valid  = ['system_summary', 'users', 'donations', 'appointments'];
+            if (!in_array($type, $valid)) $type = 'system_summary';
+
+            // On-screen view: bounce back to the analytics page
+            if ($format === 'view') {
+                header("Location: views/analytics.php?report=" . urlencode($type) . "&format=view");
+                exit();
+            }
+
+            $data  = build_report_data($conn, $type);
+            $stamp = date('Y-m-d');
+
+            if ($format === 'csv') {
+                report_csv_download('report_' . $type . '_' . $stamp . '.csv', $data);
+            } elseif ($format === 'pdf') {
+                report_pdf_download('report_' . $type . '_' . $stamp . '.pdf', $data);
+            } else {
+                header("Location: views/analytics.php");
+                exit();
+            }
+            exit();
+            
                // --- ACTION: ADD NEW USER ---
         case 'add_user':
             $username   = trim($_POST['username'] ?? '');
