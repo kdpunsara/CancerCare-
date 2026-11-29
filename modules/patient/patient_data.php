@@ -1,22 +1,20 @@
 <?php
 session_start();
 require_once __DIR__ . '/../../config/database.php';
-if (isset($_SESSION['user_id']) && (isset($_SESSION['role']) ? $_SESSION['role'] : '') === 'patient') {
-    $session_patient_id = (int) $_SESSION['user_id'];
-    $session_check = $conn->prepare("SELECT user_id FROM Patient WHERE user_id = ?");
-    $session_check->bind_param('i', $session_patient_id);
-    $session_check->execute();
-    if ($session_check->get_result()->num_rows === 0) {
-        unset($_SESSION['user_id'], $_SESSION['role']);
-    }
-}
 if (!isset($_SESSION['user_id']) || (isset($_SESSION['role']) ? $_SESSION['role'] : '') !== 'patient') {
-    $demo_patient = $conn->query("SELECT user_id FROM Patient ORDER BY user_id LIMIT 1");
-    $demo_patient_row = $demo_patient ? $demo_patient->fetch_assoc() : false;
-    $_SESSION['user_id'] = $demo_patient_row ? (int) $demo_patient_row['user_id'] : 0;
-    $_SESSION['role'] = 'patient';
+    header("Location: ../../../login.php");
+    exit();
 }
 $patient_id = (int) $_SESSION['user_id'];
+
+$session_check = $conn->prepare("SELECT user_id FROM Patient WHERE user_id = ?");
+$session_check->bind_param('i', $patient_id);
+$session_check->execute();
+if ($session_check->get_result()->num_rows === 0) {
+    unset($_SESSION['user_id'], $_SESSION['role']);
+    header("Location: ../../../login.php");
+    exit();
+}
 
 function patient_query_rows($conn, $sql, $patient_id = null, $types = '') {
     $stmt = $conn->prepare($sql);
@@ -30,6 +28,31 @@ function patient_query_rows($conn, $sql, $patient_id = null, $types = '') {
         $rows[] = $row;
     }
     return $rows;
+}
+
+function patient_load_pharmacy_data($conn) {
+    $registered_pharmacies = patient_query_rows($conn,
+        "SELECT p.user_id AS pharmacist_user_id, p.pharmacy_name, p.address
+        FROM Pharmacist p
+        JOIN User u ON u.user_id = p.user_id
+        WHERE u.role = 'pharmacist' AND u.status = 'active'
+        ORDER BY p.pharmacy_name", null);
+
+    $pharmacy_inventory = patient_query_rows($conn,
+        "SELECT p.user_id AS pharmacist_user_id, p.pharmacy_name, p.address,
+        m.medicine_id, m.medicine_name, m.generic_name, m.category,
+        SUM(CASE WHEN i.expiry_date >= CURDATE() THEN i.stock_quantity ELSE 0 END) AS quantity,
+        MAX(i.last_updated) AS last_updated
+        FROM PharmacyInventory i
+        JOIN Medicine m ON m.medicine_id = i.medicine_id
+        JOIN Pharmacist p ON p.user_id = i.pharmacist_user_id
+        JOIN User u ON u.user_id = p.user_id
+        WHERE u.role = 'pharmacist' AND u.status = 'active'
+        GROUP BY p.user_id, p.pharmacy_name, p.address, m.medicine_id,
+        m.medicine_name, m.generic_name, m.category
+        ORDER BY m.medicine_name, p.pharmacy_name", null);
+
+    return array($registered_pharmacies, $pharmacy_inventory);
 }
 
 $patient_stmt = $conn->prepare(
@@ -100,14 +123,18 @@ $medical_records = patient_query_rows($conn,
     ORDER BY r.record_date DESC", $patient_id);
 
 $medical_reports = patient_query_rows($conn,
-    "SELECT report_id, report_type, report_title, file_path,
-    uploaded_at AS upload_date, report_details AS notes
-    FROM MedicalReport WHERE patient_user_id = ? ORDER BY uploaded_at DESC", $patient_id);
+    "SELECT mr.report_id, mr.report_type, mr.report_title, mr.file_path,
+    mr.report_date, mr.uploaded_at AS upload_date, mr.report_details AS notes,
+    mr.reporting_doctor_name, d.first_name AS doctor_first_name,
+    d.last_name AS doctor_last_name
+    FROM MedicalReport mr
+    LEFT JOIN Doctor d ON d.user_id = mr.reporting_doctor_user_id
+    WHERE mr.patient_user_id = ? ORDER BY mr.report_date DESC, mr.report_id DESC", $patient_id);
 
 $prescriptions = patient_query_rows($conn,
     "SELECT p.prescription_id, p.prescription_date, p.status, p.diagnosis_notes,
     d.first_name AS doctor_first_name, d.last_name AS doctor_last_name,
-    m.medicine_name, i.dosage, i.frequency, i.duration, i.instructions
+    m.medicine_id, m.medicine_name, i.dosage, i.frequency, i.duration, i.instructions
     FROM Prescription p
     JOIN PrescriptionItem i ON i.prescription_id = p.prescription_id
     JOIN Medicine m ON m.medicine_id = i.medicine_id

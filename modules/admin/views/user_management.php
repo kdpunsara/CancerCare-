@@ -9,8 +9,8 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
 
 // ---- Fetch All Users ----
 $sql = "SELECT u.user_id, u.username, u.email, u.role, u.status, u.created_at,
-               COALESCE(p.first_name, d.first_name, ms.first_name, ph.first_name, b.first_name, a.first_name) AS first_name,
-               COALESCE(p.last_name, d.last_name, ms.last_name, ph.last_name, b.last_name, a.last_name) AS last_name,
+               COALESCE(p.first_name, d.first_name, ms.first_name, ph.first_name, a.first_name) AS first_name,
+               COALESCE(p.last_name, d.last_name, ms.last_name, ph.last_name, a.last_name) AS last_name,
                COALESCE(d.specialization, ms.department, ph.pharmacy_name, 'General') AS department,
                ph.initial_inventory_completed
         FROM User u
@@ -18,8 +18,8 @@ $sql = "SELECT u.user_id, u.username, u.email, u.role, u.status, u.created_at,
         LEFT JOIN Doctor d ON u.user_id = d.user_id
         LEFT JOIN Medical_Staff ms ON u.user_id = ms.user_id
         LEFT JOIN Pharmacist ph ON u.user_id = ph.user_id
-        LEFT JOIN Benefactor b ON u.user_id = b.user_id
         LEFT JOIN Admin a ON u.user_id = a.user_id
+        WHERE u.role != 'benefactor'
         ORDER BY u.user_id DESC";
 
 $all_users = $conn->query($sql)->fetch_all(MYSQLI_ASSOC);
@@ -68,27 +68,28 @@ $doctors = $conn->query("SELECT user_id, first_name, last_name, specialization F
 if (isset($_GET['edit'])) {
     $edit_id = intval($_GET['edit']);
     $stmt_edit = $conn->prepare("SELECT u.user_id, u.username, u.email, u.phone, u.role,
-                                        COALESCE(p.first_name, d.first_name, ms.first_name, ph.first_name, b.first_name, a.first_name) AS first_name,
-                                        COALESCE(p.last_name, d.last_name, ms.last_name, ph.last_name, b.last_name, a.last_name) AS last_name,
+                                        COALESCE(p.first_name, d.first_name, ms.first_name, ph.first_name, a.first_name) AS first_name,
+                                        COALESCE(p.last_name, d.last_name, ms.last_name, ph.last_name, a.last_name) AS last_name,
                                         p.nic, p.dob, p.gender, p.address AS patient_address, p.city, p.blood_group, p.allergies,
                                         p.age, p.emergency_contact, p.cancer_type, p.stage, p.assigned_doctor,
                                         p.treatment_plan, p.status AS patient_status,
                                         d.specialization, d.qualification, d.license_no AS doctor_license,
                                         ms.designation, ms.department, ms.employee_id,
                                         ph.pharmacy_name, ph.address AS pharmacist_address, ph.license_no AS pharmacist_license,
-                                        b.benefactor_type, b.organization_name, b.address AS benefactor_address, b.country,
                                         a.admin_level
                                  FROM User u
                                  LEFT JOIN Patient p ON u.user_id = p.user_id
                                  LEFT JOIN Doctor d ON u.user_id = d.user_id
                                  LEFT JOIN Medical_Staff ms ON u.user_id = ms.user_id
                                  LEFT JOIN Pharmacist ph ON u.user_id = ph.user_id
-                                 LEFT JOIN Benefactor b ON u.user_id = b.user_id
                                  LEFT JOIN Admin a ON u.user_id = a.user_id
                                  WHERE u.user_id = ?");
     $stmt_edit->bind_param("i", $edit_id);
     $stmt_edit->execute();
     $edit_user = $stmt_edit->get_result()->fetch_assoc();
+    if ($edit_user && $edit_user['role'] === 'benefactor') {
+        $edit_user = null;
+    }
 }
 ?>
 <!DOCTYPE html>
@@ -417,23 +418,6 @@ if (isset($_GET['edit'])) {
                             <input type="text" name="license_no" required>
                         </div>
 
-                    <!-- BENEFACTOR SPECIFIC -->
-                    <?php elseif ($selected_role === 'benefactor'): ?>
-                        <div class="form-field">
-                            <label>Benefactor Type *</label>
-                            <select name="benefactor_type" required>
-                                <option value="local">Local</option>
-                                <option value="international">International</option>
-                            </select>
-                        </div>
-                        <div class="form-field">
-                            <label>Organization Name</label>
-                            <input type="text" name="organization_name">
-                        </div>
-                        <div class="form-field">
-                            <label>Country</label>
-                            <input type="text" name="country">
-                        </div>
                         <div class="form-field form-field-wide">
                             <label>Address</label>
                             <input type="text" name="address">
@@ -636,26 +620,6 @@ if (isset($_GET['edit'])) {
                             <div class="form-field">
                                 <label>License No *</label>
                                 <input type="text" name="license_no" required value="<?php echo htmlspecialchars($edit_user['pharmacist_license'] ?? ''); ?>">
-                            </div>
-                        <?php elseif ($edit_user['role'] === 'benefactor'): ?>
-                            <div class="form-field">
-                                <label>Benefactor Type *</label>
-                                <select name="benefactor_type" required>
-                                    <option value="local" <?php echo ($edit_user['benefactor_type'] ?? '') === 'local' ? 'selected' : ''; ?>>Local</option>
-                                    <option value="international" <?php echo ($edit_user['benefactor_type'] ?? '') === 'international' ? 'selected' : ''; ?>>International</option>
-                                </select>
-                            </div>
-                            <div class="form-field">
-                                <label>Organization Name</label>
-                                <input type="text" name="organization_name" value="<?php echo htmlspecialchars($edit_user['organization_name'] ?? ''); ?>">
-                            </div>
-                            <div class="form-field">
-                                <label>Country</label>
-                                <input type="text" name="country" value="<?php echo htmlspecialchars($edit_user['country'] ?? ''); ?>">
-                            </div>
-                            <div class="form-field form-field-wide">
-                                <label>Address</label>
-                                <input type="text" name="address" value="<?php echo htmlspecialchars($edit_user['benefactor_address'] ?? ''); ?>">
                             </div>
                         <?php elseif ($edit_user['role'] === 'admin'): ?>
                             <div class="form-field">

@@ -98,17 +98,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['action'])) {
                     $stmt_p->bind_param("isssss", $new_user_id, $first_name, $last_name, $pharmacy_name, $address, $license_no);
                     $stmt_p->execute();
                     
-                } elseif ($role === 'benefactor') {
-                    $benefactor_type   = $_POST['benefactor_type'] ?? 'local';
-                    $organization_name = trim($_POST['organization_name'] ?? '');
-                    $address           = trim($_POST['address'] ?? '');
-                    $country           = trim($_POST['country'] ?? '');
-                    
-                    $sql_profile = "INSERT INTO Benefactor (user_id, benefactor_type, organization_name, first_name, last_name, address, country) VALUES (?, ?, ?, ?, ?, ?, ?)";
-                    $stmt_p = $conn->prepare($sql_profile);
-                    $stmt_p->bind_param("issssss", $new_user_id, $benefactor_type, $organization_name, $first_name, $last_name, $address, $country);
-                    $stmt_p->execute();
-                    
                 } elseif ($role === 'admin') {
                     $admin_level = $_POST['admin_level'] ?? 'regular';
                     
@@ -147,6 +136,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['action'])) {
             }
 
             $role = $user_record['role'];
+            if ($role === 'benefactor') {
+                header("Location: views/user_management.php?error=role_not_allowed");
+                exit();
+            }
+
             $conn->begin_transaction();
             try {
                 if ($password !== '') {
@@ -209,13 +203,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['action'])) {
                     $license_no = trim($_POST['license_no'] ?? '');
                     $stmt_profile = $conn->prepare("UPDATE Pharmacist SET first_name = ?, last_name = ?, pharmacy_name = ?, address = ?, license_no = ? WHERE user_id = ?");
                     $stmt_profile->bind_param("sssssi", $first_name, $last_name, $pharmacy_name, $address, $license_no, $user_id);
-                } elseif ($role === 'benefactor') {
-                    $benefactor_type = $_POST['benefactor_type'] ?? 'local';
-                    $organization_name = trim($_POST['organization_name'] ?? '');
-                    $address = trim($_POST['address'] ?? '');
-                    $country = trim($_POST['country'] ?? '');
-                    $stmt_profile = $conn->prepare("UPDATE Benefactor SET benefactor_type = ?, organization_name = ?, first_name = ?, last_name = ?, address = ?, country = ? WHERE user_id = ?");
-                    $stmt_profile->bind_param("ssssssi", $benefactor_type, $organization_name, $first_name, $last_name, $address, $country, $user_id);
                 } elseif ($role === 'admin') {
                     $admin_level = $_POST['admin_level'] ?? 'regular';
                     $stmt_profile = $conn->prepare("UPDATE Admin SET first_name = ?, last_name = ?, admin_level = ? WHERE user_id = ?");
@@ -277,6 +264,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['action'])) {
             $user_id = intval($_GET['user_id'] ?? 0);
             $user_id = intval($_POST['user_id'] ?? $_GET['user_id'] ?? 0);
             $current_status = $_POST['current_status'] ?? $_GET['current_status'] ?? '';
+            $role_stmt = $conn->prepare("SELECT role FROM User WHERE user_id = ?");
+            $role_stmt->bind_param("i", $user_id);
+            $role_stmt->execute();
+            $target_role = $role_stmt->get_result()->fetch_assoc()['role'] ?? '';
+            if ($target_role === 'benefactor') {
+                header("Location: views/user_management.php?error=role_not_allowed");
+                exit();
+            }
+
             if ($current_status === '') {
                 $status_stmt = $conn->prepare("SELECT status FROM User WHERE user_id = ?");
                 $status_stmt->bind_param("i", $user_id);
@@ -290,8 +286,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['action'])) {
             $stmt->bind_param("si", $new_status, $user_id);
             $stmt->execute();
 
-            $return_to = ($_POST['return_to'] ?? '') === 'donor_management.php' ? 'donor_management.php' : 'user_management.php';
-            header("Location: views/" . $return_to . "?msg=status_updated");
+            header("Location: views/user_management.php?msg=status_updated");
             exit();
 
         case 'save_settings':
@@ -311,19 +306,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['action'])) {
                 $stmt_setting->execute();
             }
             header("Location: views/configuration.php?saved=1");
-            exit();
-
-        case 'update_donation':
-            $donation_id = (int) ($_POST['donation_id'] ?? 0);
-            $status = $_POST['status'] ?? 'Verified';
-            if (!in_array($status, ['Verified', 'Rejected'], true) || $donation_id <= 0) {
-                header("Location: views/donor_management.php?error=invalid_donation");
-                exit();
-            }
-            $stmt_donation = $conn->prepare("UPDATE Donation SET status = ? WHERE donation_id = ? AND status = 'Pending Verification'");
-            $stmt_donation->bind_param("si", $status, $donation_id);
-            $stmt_donation->execute();
-            header("Location: views/donor_management.php?" . ($stmt_donation->affected_rows ? 'msg=donation_updated' : 'error=donation_not_pending'));
             exit();
 
         default:
