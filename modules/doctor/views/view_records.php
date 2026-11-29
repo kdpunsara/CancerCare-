@@ -13,6 +13,7 @@ $doctor_id = $_SESSION['user_id'];
 $view = 'list'; // default
 $selected_patient = null;
 $records = [];
+$medical_reports = [];
 $current_record = null;
 $record_to_update = null;
 
@@ -26,6 +27,17 @@ if (isset($_GET['patient'])) {
     $stmt_p->bind_param("i", $patient_id);
     $stmt_p->execute();
     $selected_patient = $stmt_p->get_result()->fetch_assoc();
+
+    if ($selected_patient) {
+        $stmt_reports = $conn->prepare("SELECT report_id, report_title, report_type, report_date,
+                                               reporting_doctor_name, report_details, file_path, file_name
+                                        FROM MedicalReport
+                                        WHERE patient_user_id = ?
+                                        ORDER BY report_date DESC, report_id DESC");
+        $stmt_reports->bind_param("i", $patient_id);
+        $stmt_reports->execute();
+        $medical_reports = $stmt_reports->get_result()->fetch_all(MYSQLI_ASSOC);
+    }
 
     // Fetch all medical records for this patient (latest first)
     $stmt_r = $conn->prepare("SELECT mr.*, d.first_name AS doc_first, d.last_name AS doc_last
@@ -247,6 +259,53 @@ function calculateAge($dob) {
                         </div>
                     <?php endif; ?>
 
+                    <!-- Uploaded Medical Reports -->
+                    <div class="card wide-card">
+                        <div class="list-card-header">
+                            <h3>Uploaded Medical Reports</h3>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Report</th>
+                                        <th>Type</th>
+                                        <th>Report Date</th>
+                                        <th>Reporting Doctor</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($medical_reports)): ?>
+                                        <tr>
+                                            <td colspan="5" style="text-align: center; padding: 20px; color: var(--text-muted);">No uploaded medical reports found for this patient.</td>
+                                        </tr>
+                                    <?php else: ?>
+                                        <?php foreach ($medical_reports as $report):
+                                            $report_url = '../../../modules/staff/views/' . $report['file_path'];
+                                        ?>
+                                            <tr>
+                                                <td>
+                                                    <strong><?php echo htmlspecialchars($report['report_title']); ?></strong>
+                                                    <?php if (!empty($report['report_details'])): ?>
+                                                        <br><span style="color: var(--text-muted);"><?php echo htmlspecialchars($report['report_details']); ?></span>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <td><?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $report['report_type']))); ?></td>
+                                                <td><?php echo htmlspecialchars(date('M d, Y', strtotime($report['report_date']))); ?></td>
+                                                <td><?php echo htmlspecialchars($report['reporting_doctor_name']); ?></td>
+                                                <td>
+                                                    <a href="<?php echo htmlspecialchars($report_url); ?>" class="link-action" target="_blank" rel="noopener">View</a>
+                                                    <a href="<?php echo htmlspecialchars($report_url); ?>" class="link-action" download="<?php echo htmlspecialchars($report['file_name']); ?>" style="margin-left: 10px;">Download</a>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
                     <!-- Previous Records History -->
                     <div class="card wide-card">
                         <div class="list-card-header">
@@ -270,8 +329,8 @@ function calculateAge($dob) {
                                             <td colspan="6" style="text-align: center; padding: 20px; color: var(--text-muted);">No records found.</td>
                                         </tr>
                                     <?php else: ?>
-                                        <?php foreach ($records as $r): ?>
-                                            <tr>
+                                        <?php foreach ($records as $index => $r): ?>
+                                            <tr<?php echo $index >= 3 ? ' class="history-extra" hidden' : ''; ?>>
                                                 <td><strong><?php echo date('M d, Y', strtotime($r['record_date'])); ?></strong></td>
                                                 <td>Dr. <?php echo htmlspecialchars($r['doc_first'] . ' ' . $r['doc_last']); ?></td>
                                                 <td style="max-width: 250px; white-space: normal; line-height: 1.4;"><?php echo htmlspecialchars($r['clinical_notes'] ?: $r['diagnosis']); ?></td>
@@ -283,6 +342,17 @@ function calculateAge($dob) {
                                     <?php endif; ?>
                                 </tbody>
                             </table>
+                            <?php if (count($records) > 3): ?>
+                                <div style="text-align: center; padding-top: 16px;">
+                                    <button
+                                        type="button"
+                                        class="btn-secondary"
+                                        id="toggleHistory"
+                                        aria-expanded="false"
+                                        data-more-label="See more (<?php echo count($records) - 3; ?>)"
+                                    >See more (<?php echo count($records) - 3; ?>)</button>
+                                </div>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </section>
@@ -404,5 +474,18 @@ function calculateAge($dob) {
 
         </main>
     </div>
+    <script>
+        const historyToggle = document.getElementById('toggleHistory');
+        if (historyToggle) {
+            historyToggle.addEventListener('click', function () {
+                const showAll = this.getAttribute('aria-expanded') !== 'true';
+                document.querySelectorAll('.history-extra').forEach(function (row) {
+                    row.hidden = !showAll;
+                });
+                this.setAttribute('aria-expanded', String(showAll));
+                this.textContent = showAll ? 'See less' : this.dataset.moreLabel;
+            });
+        }
+    </script>
 </body>
 </html>

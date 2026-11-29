@@ -4,74 +4,131 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Create a patient account</title>
+    <link rel="stylesheet" href="../../../public/css/base.css">
     <link rel="stylesheet" href="../../../public/css/auth.css">
     <style>
-        body {
-            min-height: 100vh;
-            padding: 24px;
-            background: #f2f4f9;
-            font-family: Arial, sans-serif;
+        .auth-body {
+            background: linear-gradient(135deg, var(--navy) 0%, var(--navy-soft) 55%, #1c2b52 100%);
+            padding: 40px 20px;
         }
-        main {
+
+        .register-wrap {
+            max-width: 820px;
+            gap: 22px;
+        }
+
+        .register-brand {
+            align-self: flex-start;
+        }
+
+        .register-brand .brand-mark {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-weight: 800;
+        }
+
+        .register-card {
             width: 100%;
-            max-width: 720px;
-            margin: 0 auto;
-            padding: 32px;
-            background: #fff;
-            border-radius: 16px;
-            box-shadow: 0 12px 36px rgba(16, 24, 40, .1);
+            max-width: 820px;
+            padding: 38px 42px 32px;
         }
-        .form-grid {
+
+        .register-header {
+            margin-bottom: 26px;
+        }
+
+        .register-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 16px;
+            gap: 16px 20px;
         }
-        label {
-            display: block;
-            margin-top: 16px;
-            font-weight: 600;
+
+        .register-card .app-form .register-grid .form-field {
+            margin: 0;
         }
-        input, select {
-            box-sizing: border-box;
+
+        .register-header .auth-subtitle {
+            margin-bottom: 0;
+        }
+
+        .register-grid .form-field-wide {
+            grid-column: 1 / -1;
+        }
+
+        .register-grid input,
+        .register-grid select {
             width: 100%;
-            margin-top: 6px;
-            padding: 12px;
-            border: 1px solid #cbd2e0;
-            border-radius: 6px;
-            font: inherit;
         }
-        .full-width { grid-column: 1 / -1; }
-        button {
+
+        .register-error {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            padding: 12px 14px;
+            border: 1px solid #fac5cd;
+            border-radius: var(--radius-sm);
+            background: #fef3f5;
+            color: #c53040;
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        .register-error p {
+            margin: 0;
+        }
+
+        .register-submit {
             width: 100%;
             margin-top: 22px;
-            padding: 14px;
-            border: 0;
-            border-radius: 6px;
-            background: #243e85;
-            color: #fff;
-            font: inherit;
-            font-weight: 700;
-            cursor: pointer;
+            padding: 13px;
+            font-size: 14px;
         }
-        .notice {
-            margin: 16px 0;
-            padding: 12px 14px;
-            border-radius: 6px;
-            background: #fff1f0;
-            color: #9f1d20;
+
+        .register-footer {
+            margin-top: 22px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border);
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 13px;
         }
-        @media (max-width: 560px) {
-            body { padding: 12px; }
-            main { padding: 22px; }
-            .form-grid { grid-template-columns: 1fr; }
-            .full-width { grid-column: auto; }
+
+        .register-footer a {
+            color: var(--blue);
+            font-weight: 600;
+        }
+
+        .register-footer a:hover {
+            color: var(--blue-dark);
+            text-decoration: underline;
+        }
+
+        @media (max-width: 640px) {
+            .auth-body { padding: 24px 12px; }
+            .register-card { padding: 28px 22px 24px; }
+            .register-grid { grid-template-columns: 1fr; }
+            .register-grid .form-field-wide { grid-column: auto; }
         }
     </style>
 </head>
-<body>
-<main>
-    <h1>Create a patient account</h1>
-    <p>Register your contact and personal details to access your care online. Medical information and doctor assignment can be completed by your care team.</p>
+<body class="auth-body">
+<div class="auth-wrap auth-wrap-wide register-wrap">
+    <div class="auth-brand register-brand">
+        <div class="brand-mark" aria-hidden="true">AC</div>
+        <div class="brand-text-dark">
+            <h1>Apeksha OncoCare</h1>
+            <p>Patient Portal</p>
+        </div>
+    </div>
+
+    <main class="auth-card auth-card-wide register-card">
+        <header class="register-header">
+            <div class="welcome-tag">Patient Registration</div>
+            <h2 class="auth-title">Create your account</h2>
+            <p class="auth-subtitle">Register your contact and personal details to access your care online. Medical information and doctor assignment can be completed by your care team.</p>
+        </header>
 
     <?php
     $error = isset($_GET['error']) ? $_GET['error'] : '';
@@ -82,57 +139,60 @@
     ];
     if (isset($errorMessages[$error])):
     ?>
-        <p class="notice" role="alert"><?= htmlspecialchars($errorMessages[$error], ENT_QUOTES, 'UTF-8') ?></p>
+        <div class="register-error" role="alert">
+            <span aria-hidden="true">!</span>
+            <p><?= htmlspecialchars($errorMessages[$error], ENT_QUOTES, 'UTF-8') ?></p>
+        </div>
     <?php endif; ?>
 
-    <form action="../patient_actions.php" method="post">
+    <form class="app-form" action="../patient_actions.php" method="post">
         <input type="hidden" name="action" value="register_patient">
 
-        <div class="form-grid">
-            <label>
-                First name
-                <input type="text" name="first_name" maxlength="100" autocomplete="given-name" required>
-            </label>
-            <label>
-                Last name
-                <input type="text" name="last_name" maxlength="100" autocomplete="family-name" required>
-            </label>
-            <label>
-                NIC number
-                <input type="text" name="nic" maxlength="20" required>
-            </label>
-            <label>
-                Date of birth
-                <input type="date" name="dob" max="<?= date('Y-m-d') ?>" autocomplete="bday" required>
-            </label>
-            <label>
-                Gender
-                <select name="gender" required>
+        <div class="register-grid">
+            <div class="form-field">
+                <label for="first_name">First name</label>
+                <input type="text" id="first_name" name="first_name" maxlength="100" autocomplete="given-name" required>
+            </div>
+            <div class="form-field">
+                <label for="last_name">Last name</label>
+                <input type="text" id="last_name" name="last_name" maxlength="100" autocomplete="family-name" required>
+            </div>
+            <div class="form-field">
+                <label for="nic">NIC number</label>
+                <input type="text" id="nic" name="nic" maxlength="20" autocomplete="off" required>
+            </div>
+            <div class="form-field">
+                <label for="dob">Date of birth</label>
+                <input type="date" id="dob" name="dob" max="<?= date('Y-m-d') ?>" autocomplete="bday" required>
+            </div>
+            <div class="form-field">
+                <label for="gender">Gender</label>
+                <select id="gender" name="gender" required>
                     <option value="">Select gender</option>
                     <option value="female">Female</option>
                     <option value="male">Male</option>
                     <option value="other">Other</option>
                 </select>
-            </label>
-            <label>
-                Phone number
-                <input type="tel" name="phone" maxlength="20" autocomplete="tel" required>
-            </label>
-            <label class="full-width">
-                Email address
-                <input type="email" name="email" maxlength="100" autocomplete="email" required>
-            </label>
-            <label>
-                Address
-                <input type="text" name="address" autocomplete="street-address">
-            </label>
-            <label>
-                City
-                <input type="text" name="city" maxlength="100" autocomplete="address-level2">
-            </label>
-            <label>
-                Blood group (optional)
-                <select name="blood_group">
+            </div>
+            <div class="form-field">
+                <label for="phone">Phone number</label>
+                <input type="tel" id="phone" name="phone" maxlength="20" autocomplete="tel" required>
+            </div>
+            <div class="form-field form-field-wide">
+                <label for="email">Email address</label>
+                <input type="email" id="email" name="email" maxlength="100" autocomplete="email" required>
+            </div>
+            <div class="form-field">
+                <label for="address">Address</label>
+                <input type="text" id="address" name="address" autocomplete="street-address">
+            </div>
+            <div class="form-field">
+                <label for="city">City</label>
+                <input type="text" id="city" name="city" maxlength="100" autocomplete="address-level2">
+            </div>
+            <div class="form-field">
+                <label for="blood_group">Blood group (optional)</label>
+                <select id="blood_group" name="blood_group">
                     <option value="">Select blood group</option>
                     <option value="O+">O+</option>
                     <option value="O-">O-</option>
@@ -143,25 +203,26 @@
                     <option value="AB+">AB+</option>
                     <option value="AB-">AB-</option>
                 </select>
-            </label>
-            <label>
-                Emergency contact (optional)
-                <input type="tel" name="emergency_contact" maxlength="20">
-            </label>
+            </div>
+            <div class="form-field">
+                <label for="emergency_contact">Emergency contact (optional)</label>
+                <input type="tel" id="emergency_contact" name="emergency_contact" maxlength="20" autocomplete="tel">
+            </div>
+            <div class="form-field">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" minlength="8" autocomplete="new-password" required>
+            </div>
+            <div class="form-field">
+                <label for="confirm_password">Confirm password</label>
+                <input type="password" id="confirm_password" name="confirm_password" minlength="8" autocomplete="new-password" required>
+            </div>
         </div>
 
-        <label>
-            Password
-            <input type="password" name="password" minlength="8" autocomplete="new-password" required>
-        </label>
-        <label>
-            Confirm password
-            <input type="password" name="confirm_password" minlength="8" autocomplete="new-password" required>
-        </label>
-        <button type="submit">Create account</button>
+        <button class="btn-primary btn-full register-submit" type="submit">Create account</button>
     </form>
 
-    <p>Already registered? <a href="../../../login.php">Sign in</a></p>
-</main>
+        <p class="register-footer">Already registered? <a href="../../../login.php">Sign in</a></p>
+    </main>
+</div>
 </body>
 </html>

@@ -9,27 +9,98 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'doctor') {
 
 $doctor_id = $_SESSION['user_id'];
 
-// ---- My patients (latest record) + meal plan status ----
+if (isset($_GET['existing_plan_for'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    $requested_patient_id = filter_var($_GET['existing_plan_for'], FILTER_VALIDATE_INT);
+    if (!$requested_patient_id || $requested_patient_id < 1) {
+        http_response_code(400);
+        echo json_encode(['error' => 'A valid patient ID is required.']);
+        exit();
+    }
+
+    $stmt_existing_meals = $conn->prepare("SELECT plan_date, template_id, meal_type, menu_description,
+                                                   dietary_restrictions, nutritional_notes
+                                            FROM mealplan
+                                            WHERE patient_user_id = ? AND doctor_user_id = ? AND plan_date >= CURDATE()
+                                            ORDER BY plan_date ASC, FIELD(meal_type,'Breakfast','Lunch','Snack','Dinner')");
+    if (!$stmt_existing_meals) {
+        error_log('Failed to prepare meal plan lookup: ' . $conn->error);
+        http_response_code(500);
+        echo json_encode(['error' => 'Unable to load the existing meal plan.']);
+        exit();
+    }
+
+    $stmt_existing_meals->bind_param("ii", $requested_patient_id, $doctor_id);
+    if (!$stmt_existing_meals->execute()) {
+        error_log('Failed to load existing meal plan: ' . $stmt_existing_meals->error);
+        http_response_code(500);
+        echo json_encode(['error' => 'Unable to load the existing meal plan.']);
+        exit();
+    }
+
+    $existing_meals = $stmt_existing_meals->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt_existing_meals->close();
+    $existing_plan = null;
+    if (!empty($existing_meals)) {
+        $meal_data = [];
+        $plan_dates = [];
+        foreach ($existing_meals as $meal) {
+            $plan_dates[$meal['plan_date']] = true;
+            $meal_data[] = [
+                'plan_date' => $meal['plan_date'],
+                'day_of_week' => date('l', strtotime($meal['plan_date'])),
+                'meal_type' => $meal['meal_type'],
+                'menu_description' => $meal['menu_description']
+            ];
+        }
+
+        $existing_plan = [
+            'template_id' => $existing_meals[0]['template_id'] === null
+                ? null
+                : intval($existing_meals[0]['template_id']),
+            'duration_days' => count($plan_dates),
+            'dietary_restrictions' => $existing_meals[0]['dietary_restrictions'],
+            'nutritional_notes' => $existing_meals[0]['nutritional_notes'],
+            'meals' => $meal_data
+        ];
+    }
+
+    echo json_encode(['plan' => $existing_plan], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
+    exit();
+}
+
+// ---- Patients with a medical record or meal plan for this doctor ----
 $sql_patients = "SELECT p.user_id AS patient_user_id, p.first_name, p.last_name,
-        mr.cancer_stage,
+        COALESCE(mr.cancer_stage, 'Not specified') AS cancer_stage,
         COALESCE(
             (SELECT r.cancer_type FROM MedicalReport r
               WHERE r.patient_user_id = p.user_id
               ORDER BY r.report_date DESC, r.report_id DESC LIMIT 1),
-            mr.diagnosis
+            mr.diagnosis,
+            'Not specified'
         ) AS cancer_type,
         (SELECT COUNT(*) FROM mealplan mp
           WHERE mp.patient_user_id = p.user_id AND mp.plan_date >= CURDATE()) AS active_meal_count
      FROM Patient p
-     JOIN MedicalRecord mr ON mr.record_id = (
+     LEFT JOIN MedicalRecord mr ON mr.record_id = (
          SELECT MAX(m2.record_id) FROM MedicalRecord m2
          WHERE m2.patient_user_id = p.user_id AND m2.doctor_user_id = ?
      )
+     WHERE mr.record_id IS NOT NULL
+        OR EXISTS (
+            SELECT 1 FROM mealplan assigned_mp
+            WHERE assigned_mp.patient_user_id = p.user_id AND assigned_mp.doctor_user_id = ?
+        )
      ORDER BY p.first_name ASC";
 $stmt = $conn->prepare($sql_patients);
-$stmt->bind_param("i", $doctor_id);
+$stmt->bind_param("ii", $doctor_id, $doctor_id);
 $stmt->execute();
 $patients = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+
+// ---- All patients available for meal plan assignment ----
+$assignable_patients = $conn->query("SELECT user_id AS patient_user_id, first_name, last_name
+                                     FROM Patient
+                                     ORDER BY user_id ASC")->fetch_all(MYSQLI_ASSOC);
 
 // ---- Active pre-made templates ----
 $sql_tpl = "SELECT t.template_id, t.cancer_type, t.template_name, t.nutritional_guidelines, t.duration_days,
@@ -191,7 +262,7 @@ $palette = ['#4f6ef7', '#7c3aed', '#d97706', '#0d9488', '#059669', '#101a33'];
                 </div>
             </div>
             <div class="topbar-actions">
-                <a href="../../../index.php?logout=1" class="signout-btn">Sign Out</a>
+                <a href="../../../logout.php" class="signout-btn">Sign Out</a>
             </div>
         </header>
 
@@ -345,8 +416,8 @@ $palette = ['#4f6ef7', '#7c3aed', '#d97706', '#0d9488', '#059669', '#101a33'];
 <!-- ========================================== -->
 <div class="modal-overlay <?php echo $assign_open ? 'active' : ''; ?>" id="assignModal">
     <div class="modal">
-        <h2 class="form-title"><?php echo $is_edit ? 'Edit Meal Plan' : 'Assign Meal Plan'; ?></h2>
-        <p class="form-subtitle">
+        <h2 class="form-title" id="assignTitle"><?php echo $is_edit ? 'Edit Meal Plan' : 'Assign Meal Plan'; ?></h2>
+        <p class="form-subtitle" id="assignSubtitle">
             <?php echo $is_edit
                 ? 'Saving will replace this patient\'s current and future scheduled meals.'
                 : 'Select a patient and choose a pre-made template or create a custom plan'; ?>
@@ -366,17 +437,18 @@ $palette = ['#4f6ef7', '#7c3aed', '#d97706', '#0d9488', '#059669', '#101a33'];
                     name="patient_user_id"
                     list="patient-list"
                     placeholder="Enter patient ID, e.g. 123 or P-123"
-                    value="<?php echo htmlspecialchars($assign_patient_id ?? ''); ?>"
+                    value="<?php echo $assign_patient_id > 0 ? htmlspecialchars((string) $assign_patient_id) : ''; ?>"
                     required
                 >
+                <p id="selectedPatientName" class="panel-note" aria-live="polite" style="margin: 8px 0 0;"></p>
+                <p id="existingPlanStatus" class="panel-note" aria-live="polite" style="margin: 4px 0 0;"></p>
 
                 <datalist id="patient-list">
-                    <?php foreach ($patients as $pt): ?>
+                    <?php foreach ($assignable_patients as $pt): ?>
                         <option value="<?php echo htmlspecialchars($pt['patient_user_id']); ?>">
                             <?php echo htmlspecialchars(
                                 $pt['first_name'] . ' ' . $pt['last_name'] .
-                                ' (P-' . $pt['patient_user_id'] . ') - ' .
-                                $pt['cancer_type'] . ', ' . $pt['cancer_stage']
+                                ' (P-' . $pt['patient_user_id'] . ')'
                             ); ?>
                         </option>
                     <?php endforeach; ?>
@@ -450,7 +522,7 @@ $palette = ['#4f6ef7', '#7c3aed', '#d97706', '#0d9488', '#059669', '#101a33'];
 
             <div class="form-actions">
                 <a href="doctor_mealplan.php" class="btn-secondary" style="text-decoration: none;">Cancel</a>
-                <button type="submit" class="btn-primary">Assign Plan</button>
+                <button type="submit" class="btn-primary" id="assignSubmit">Assign Plan</button>
             </div>
         </form>
     </div>
@@ -526,8 +598,27 @@ document.getElementById('cancerFilter').addEventListener('change', function(e) {
     });
     document.getElementById('patientCount').textContent = count;
 });
+const patientIdInput = document.getElementById('patient_user_id');
+const selectedPatientName = document.getElementById('selectedPatientName');
+const existingPlanStatus = document.getElementById('existingPlanStatus');
+const patientNamesById = new Map(
+    Array.from(document.querySelectorAll('#patient-list option'), option => [
+        option.value,
+        option.textContent.trim()
+    ])
+);
+function updateSelectedPatientName() {
+    const patientId = patientIdInput.value.trim().replace(/^\s*p\s*-\s*/i, '');
+    const patientName = patientNamesById.get(patientId);
+    selectedPatientName.textContent = patientName ? `Selected patient: ${patientName}` : '';
+}
+patientIdInput.addEventListener('input', updateSelectedPatientName);
+patientIdInput.addEventListener('change', updateSelectedPatientName);
+updateSelectedPatientName();
 // Template vs Custom fields toggle
 const templateItems = <?php echo json_encode($template_items, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+const initialPlanType = <?php echo json_encode($default_type); ?>;
+const initialTemplateId = '<?php echo intval($_GET['template'] ?? 0); ?>';
 
 function renderTemplateMeals() {
     const templateId = document.getElementById('templateSelect').value;
@@ -546,6 +637,8 @@ function renderTemplateMeals() {
         label.textContent = `${item.day_of_week} - ${item.meal_type}`;
         const textarea = document.createElement('textarea');
         textarea.name = `template_meals[${item.day_of_week}][${item.meal_type}]`;
+        textarea.dataset.dayOfWeek = item.day_of_week;
+        textarea.dataset.mealType = item.meal_type;
         textarea.rows = 2;
         textarea.value = item.menu_description;
         field.append(label, textarea);
@@ -560,13 +653,109 @@ function togglePlanType() {
     if (type === 'template') renderTemplateMeals();
     else document.getElementById('templateMealFields').style.display = 'none';
 }
+
+function setAssignmentMode(hasExistingPlan) {
+    document.getElementById('assignTitle').textContent = hasExistingPlan ? 'Edit Meal Plan' : 'Assign Meal Plan';
+    document.getElementById('assignSubtitle').textContent = hasExistingPlan
+        ? "Saving will replace this patient's current and future scheduled meals."
+        : 'Select a patient and choose a pre-made template or create a custom plan';
+    document.getElementById('assignSubmit').textContent = hasExistingPlan ? 'Update Meal Plan' : 'Assign Plan';
+}
+
+function resetMealPlanFields() {
+    document.querySelectorAll('input[name="plan_type"]').forEach(function (radio) {
+        radio.checked = radio.value === initialPlanType;
+    });
+    document.getElementById('templateSelect').value = initialTemplateId;
+    document.getElementById('customFields').querySelectorAll('input').forEach(function (input) {
+        input.value = '';
+    });
+    document.querySelector('[name="dietary_restrictions"]').value = '';
+    document.querySelector('[name="duration_weeks"]').value = '1';
+    togglePlanType();
+    setAssignmentMode(false);
+}
+
+function applyExistingMealPlan(plan) {
+    const planType = plan.template_id === null ? 'custom' : 'template';
+    document.querySelectorAll('input[name="plan_type"]').forEach(function (radio) {
+        radio.checked = radio.value === planType;
+    });
+    document.getElementById('templateSelect').value = planType === 'template'
+        ? String(plan.template_id)
+        : '';
+    document.querySelector('[name="dietary_restrictions"]').value = plan.dietary_restrictions || '';
+
+    const weeks = plan.duration_days <= 7 ? '1' : plan.duration_days <= 14 ? '2' : '4';
+    document.querySelector('[name="duration_weeks"]').value = weeks;
+    togglePlanType();
+
+    if (planType === 'custom') {
+        const firstPlanDate = plan.meals.length ? plan.meals[0].plan_date : '';
+        plan.meals.filter(meal => meal.plan_date === firstPlanDate).forEach(function (meal) {
+            const input = document.querySelector(`#customFields [name="custom_${meal.meal_type.toLowerCase()}"]`);
+            if (input) input.value = meal.menu_description;
+        });
+        const notes = document.querySelector('#customFields [name="nutritional_notes"]');
+        if (notes) notes.value = plan.nutritional_notes || '';
+    } else {
+        const existingMenus = new Map(plan.meals.map(meal => [
+            `${meal.day_of_week}|${meal.meal_type}`,
+            meal.menu_description
+        ]));
+        document.querySelectorAll('#templateMealInputs textarea').forEach(function (textarea) {
+            const menu = existingMenus.get(`${textarea.dataset.dayOfWeek}|${textarea.dataset.mealType}`);
+            if (menu !== undefined) textarea.value = menu;
+        });
+    }
+
+    setAssignmentMode(true);
+}
+
+let mealPlanRequestId = 0;
+async function loadExistingMealPlan() {
+    const patientId = patientIdInput.value.trim().replace(/^\s*p\s*-\s*/i, '');
+    const requestId = ++mealPlanRequestId;
+    resetMealPlanFields();
+
+    if (!/^[1-9]\d*$/.test(patientId)) {
+        existingPlanStatus.textContent = '';
+        return;
+    }
+
+    existingPlanStatus.textContent = 'Checking for an existing meal plan...';
+    try {
+        const response = await fetch(`doctor_mealplan.php?existing_plan_for=${encodeURIComponent(patientId)}`, {
+            headers: { Accept: 'application/json' }
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to load the existing meal plan.');
+        if (requestId !== mealPlanRequestId) return;
+
+        if (result.plan) {
+            applyExistingMealPlan(result.plan);
+            existingPlanStatus.textContent = 'Existing meal plan loaded.';
+        } else {
+            existingPlanStatus.textContent = 'No existing meal plan found for this patient.';
+        }
+    } catch (error) {
+        if (requestId !== mealPlanRequestId) return;
+        existingPlanStatus.textContent = 'Could not load the existing meal plan. Please try again.';
+        console.error(error);
+    }
+}
+
+patientIdInput.addEventListener('change', loadExistingMealPlan);
 // Modal close on overlay click
 document.querySelectorAll('.modal-overlay').forEach(overlay => {
     overlay.addEventListener('click', (e) => {
         if (e.target === overlay) overlay.classList.remove('active');
     });
 });
-document.addEventListener('DOMContentLoaded', togglePlanType);
+document.addEventListener('DOMContentLoaded', function () {
+    togglePlanType();
+    if (patientIdInput.value.trim()) loadExistingMealPlan();
+});
 document.getElementById('templateSelect').addEventListener('change', renderTemplateMeals);
 </script>
 </body>

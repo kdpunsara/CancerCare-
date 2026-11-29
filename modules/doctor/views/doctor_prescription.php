@@ -177,9 +177,9 @@ function calculateAge($dob) {
             inset: 0;
             background: rgba(11, 16, 32, 0.42);
             display: none;
-            justify-content: flex-start;
+            justify-content: center;
             align-items: center;
-            padding: 18px 18px 18px 240px;
+            padding: 18px;
             z-index: 9999;
         }
 
@@ -188,7 +188,7 @@ function calculateAge($dob) {
         }
 
         .modal-card {
-            width: min(980px, calc(100vw - 260px));
+            width: min(980px, calc(100vw - 36px));
             max-height: 80vh;
             display: flex;
             flex-direction: column;
@@ -196,7 +196,6 @@ function calculateAge($dob) {
             border-radius: 16px;
             background: var(--card, #fff);
             box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
-            margin-left: 30px;
         }
 
         .modal-head {
