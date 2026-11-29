@@ -10,17 +10,17 @@
            CSS VARIABLES & RESET
            ========================================= */
         :root {
-            --primary: #003366;       /* Deep Medical Blue */
-            --secondary: #008080;     /* Teal */
-            --accent: #e67e22;        /* Warm Orange for Donations */
-            --text-dark: #1a202c;
-            --text-light: #4a5568;
-            --bg-light: #f7fafc;
+            --primary: #1d3f72;
+            --secondary: #3678cf;
+            --accent: #3678cf;
+            --text-dark: #1c2d3a;
+            --text-light: #607482;
+            --bg-light: #f1f6fc;
             --white: #ffffff;
-            --border: #e2e8f0;
-            --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-            --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-            --transition: all 0.3s ease;
+            --border: #e1eaf5;
+            --shadow: 0 8px 24px rgba(29, 63, 114, 0.08);
+            --shadow-lg: 0 14px 32px rgba(29, 63, 114, 0.14);
+            --transition: all 0.2s ease;
         }
 
         * {
@@ -51,7 +51,7 @@
 
         .container {
             width: 90%;
-            max-width: 1200px;
+            max-width: 1160px;
             margin: 0 auto;
         }
 
@@ -60,11 +60,11 @@
            ========================================= */
         .navbar {
             background: var(--white);
-            box-shadow: var(--shadow);
+            box-shadow: 0 1px 8px rgba(29, 63, 114, 0.06);
             position: sticky;
             top: 0;
             z-index: 1000;
-            padding: 1rem 0;
+            padding: 0.85rem 0;
         }
 
         .nav-container {
@@ -104,7 +104,7 @@
 
         .nav-links {
             display: flex;
-            gap: 2rem;
+            gap: 1.75rem;
             align-items: center;
         }
 
@@ -112,7 +112,7 @@
             font-weight: 500;
             color: var(--text-light);
             transition: var(--transition);
-            font-size: 0.95rem;
+            font-size: 0.9rem;
         }
 
         .nav-links a:hover {
@@ -125,8 +125,8 @@
         }
 
         .btn {
-            padding: 0.6rem 1.5rem;
-            border-radius: 6px;
+            padding: 0.65rem 1.2rem;
+            border-radius: 8px;
             font-weight: 600;
             font-size: 0.9rem;
             cursor: pointer;
@@ -139,7 +139,7 @@
 
         .btn-outline {
             background: transparent;
-            border: 2px solid var(--primary);
+            border: 1px solid var(--primary);
             color: var(--primary);
         }
 
@@ -154,8 +154,7 @@
         }
 
         .btn-primary:hover {
-            background: #002244;
-            transform: translateY(-2px);
+            background: #17345f;
         }
 
         .btn-accent {
@@ -164,8 +163,7 @@
         }
 
         .btn-accent:hover {
-            background: #d35400;
-            transform: translateY(-2px);
+            background: #2863ad;
         }
 
         .btn-lg {
@@ -186,10 +184,10 @@
            HERO SECTION
            ========================================= */
         .hero {
-            background: linear-gradient(135deg, var(--primary) 0%, #004080 100%);
-            color: var(--white);
-            padding: 6rem 0;
-            text-align: center;
+            background: linear-gradient(120deg, #eff6ff 0%, #f5f8fd 100%);
+            color: var(--text-dark);
+            padding: 4.75rem 0;
+            text-align: left;
             position: relative;
             overflow: hidden;
         }
@@ -197,36 +195,182 @@
         .hero::before {
             content: '';
             position: absolute;
-            top: -50%;
-            right: -20%;
-            width: 600px;
-            height: 600px;
-            background: rgba(255, 255, 255, 0.03);
+            top: -150px;
+            right: -90px;
+            width: 420px;
+            height: 420px;
+            background: rgba(54, 120, 207, 0.08);
             border-radius: 50%;
         }
 
+        .hero .container {
+            display: grid;
+            max-width: 1280px;
+            grid-template-columns: minmax(0, 1.1fr) minmax(360px, 1fr);
+            align-items: center;
+            gap: 3rem;
+            position: relative;
+            z-index: 1;
+        }
+
+        .hero-copy {
+            min-width: 0;
+        }
+
+        .hero .hero-eyebrow {
+            color: var(--secondary);
+            font-size: 0.8rem;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            margin-bottom: 1rem;
+            position: relative;
+            text-transform: uppercase;
+            z-index: 1;
+        }
+
         .hero h1 {
-            font-size: 3rem;
+            font-size: clamp(2.3rem, 3.6vw, 3rem);
             font-weight: 800;
-            margin-bottom: 1.5rem;
+            max-width: 700px;
+            margin-bottom: 1.2rem;
             line-height: 1.2;
             position: relative;
             z-index: 1;
         }
 
         .hero p {
-            font-size: 1.2rem;
-            max-width: 700px;
-            margin: 0 auto 2.5rem;
-            opacity: 0.9;
+            font-size: 1.08rem;
+            max-width: 660px;
+            margin: 0 0 2rem;
+            color: var(--text-light);
             position: relative;
             z-index: 1;
+        }
+
+        .hero .btn-outline {
+            background: var(--secondary);
+            border-color: var(--secondary) !important;
+            color: var(--white) !important;
+        }
+
+        .hero .btn-outline:hover {
+            background: #285fa5;
+        }
+
+        .hero-carousel {
+            height: 410px;
+            min-width: 0;
+            position: relative;
+            overflow: hidden;
+            isolation: isolate;
+            border-radius: 22px;
+            background: var(--primary);
+            box-shadow: var(--shadow-lg);
+        }
+
+        .carousel-slide {
+            position: absolute;
+            inset: 0;
+            margin: 0;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.45s ease, visibility 0.45s ease;
+        }
+
+        .carousel-slide.is-active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .carousel-slide::after {
+            content: '';
+            position: absolute;
+            inset: 35% 0 0;
+            background: linear-gradient(transparent, rgba(13, 30, 55, 0.78));
+            pointer-events: none;
+        }
+
+        .carousel-slide img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .carousel-slide figcaption {
+            position: absolute;
+            z-index: 1;
+            left: 1.5rem;
+            right: 1.5rem;
+            bottom: 3.4rem;
+            color: var(--white);
+            font-size: 1.15rem;
+            font-weight: 700;
+        }
+
+        .carousel-control {
+            position: absolute;
+            z-index: 2;
+            top: 50%;
+            display: grid;
+            width: 42px;
+            height: 42px;
+            place-items: center;
+            transform: translateY(-50%);
+            border: 0;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.92);
+            color: var(--primary);
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+
+        .carousel-control:hover {
+            background: var(--white);
+        }
+
+        .carousel-control svg {
+            width: 20px;
+            height: 20px;
+        }
+
+        .carousel-control.prev {
+            left: 1rem;
+        }
+
+        .carousel-control.next {
+            right: 1rem;
+        }
+
+        .carousel-dots {
+            position: absolute;
+            z-index: 2;
+            bottom: 1.35rem;
+            left: 50%;
+            display: flex;
+            gap: 0.5rem;
+            transform: translateX(-50%);
+        }
+
+        .carousel-dot {
+            width: 9px;
+            height: 9px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.58);
+            cursor: pointer;
+        }
+
+        .carousel-dot.is-active {
+            background: var(--white);
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.24);
         }
 
         .hero-buttons {
             display: flex;
             gap: 1rem;
-            justify-content: center;
+            justify-content: flex-start;
             flex-wrap: wrap;
             position: relative;
             z-index: 1;
@@ -236,41 +380,40 @@
            SERVICES SECTION
            ========================================= */
         .section {
-            padding: 5rem 0;
+            padding: 4.75rem 0;
         }
 
         .section-header {
-            text-align: center;
-            margin-bottom: 3.5rem;
+            text-align: left;
+            margin-bottom: 2.5rem;
         }
 
         .section-header h2 {
-            font-size: 2.2rem;
+            font-size: 2rem;
             color: var(--primary);
             margin-bottom: 0.5rem;
         }
 
         .section-header p {
             color: var(--text-light);
-            font-size: 1.1rem;
-            max-width: 600px;
-            margin: 0 auto;
+            font-size: 1rem;
+            max-width: 640px;
         }
 
         .services-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 2rem;
+            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+            gap: 1.25rem;
         }
 
         .service-card {
             background: var(--white);
-            padding: 2.5rem 2rem;
-            border-radius: 12px;
+            padding: 1.75rem;
+            border-radius: 14px;
             box-shadow: var(--shadow);
             transition: var(--transition);
             border: 1px solid var(--border);
-            text-align: center;
+            text-align: left;
         }
 
         a.service-card {
@@ -279,21 +422,21 @@
         }
 
         .service-card:hover {
-            transform: translateY(-5px);
+            transform: translateY(-3px);
             box-shadow: var(--shadow-lg);
             border-color: var(--secondary);
         }
 
         .service-icon {
-            width: 64px;
-            height: 64px;
-            margin: 0 auto 1.5rem;
-            background: var(--bg-light);
-            border-radius: 12px;
+            width: 52px;
+            height: 52px;
+            margin: 0 0 1.2rem;
+            background: #edf4ff;
+            border-radius: 14px;
             display: flex;
             align-items: center;
             justify-content: center;
-            color: var(--primary);
+            color: var(--secondary);
         }
 
         .service-icon svg {
@@ -327,12 +470,12 @@
         .donate-container {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 4rem;
+            gap: 3rem;
             align-items: center;
         }
 
         .donate-content h2 {
-            font-size: 2.2rem;
+            font-size: 2rem;
             color: var(--primary);
             margin-bottom: 1rem;
         }
@@ -374,8 +517,8 @@
 
         .donate-visual {
             background: linear-gradient(135deg, var(--secondary) 0%, var(--primary) 100%);
-            border-radius: 16px;
-            padding: 3rem;
+            border-radius: 18px;
+            padding: 2.75rem;
             color: var(--white);
             text-align: center;
             position: relative;
@@ -411,16 +554,16 @@
            FOOTER
            ========================================= */
         .footer {
-            background: var(--primary);
-            color: rgba(255, 255, 255, 0.8);
-            padding: 4rem 0 2rem;
+            background: #17345f;
+            color: rgba(255, 255, 255, 0.75);
+            padding: 3.5rem 0 1.75rem;
         }
 
         .footer-grid {
             display: grid;
             grid-template-columns: 2fr 1fr 1fr;
-            gap: 3rem;
-            margin-bottom: 3rem;
+            gap: 2.5rem;
+            margin-bottom: 2.5rem;
         }
 
         .footer-brand h3 {
@@ -453,6 +596,11 @@
             color: var(--white);
         }
 
+        :focus-visible {
+            outline: 3px solid rgba(54, 120, 207, 0.5);
+            outline-offset: 3px;
+        }
+
         .footer-bottom {
             text-align: center;
             padding-top: 2rem;
@@ -463,6 +611,17 @@
         /* =========================================
            RESPONSIVE DESIGN
            ========================================= */
+        @media (max-width: 1100px) {
+            .hero .container {
+                grid-template-columns: 1fr;
+                gap: 2.5rem;
+            }
+
+            .hero-carousel {
+                height: 380px;
+            }
+        }
+
         @media (max-width: 992px) {
             .donate-container {
                 grid-template-columns: 1fr;
@@ -479,7 +638,27 @@
             }
 
             .hero h1 {
-                font-size: 2.2rem;
+                font-size: 2.45rem;
+            }
+
+            .hero {
+                padding: 4.5rem 0;
+            }
+
+            .hero .container {
+                grid-template-columns: 1fr;
+            }
+
+            .hero-carousel {
+                height: 340px;
+            }
+
+            .section {
+                padding: 3.75rem 0;
+            }
+
+            .donate-visual {
+                padding: 2rem;
             }
 
             .footer-grid {
@@ -510,7 +689,7 @@
 
             <div class="nav-auth">
                 <a href="login.php" class="btn btn-outline">Login</a>
-                
+                <a href="modules/patient/views/patient_register.php" class="btn btn-outline">Patient Registration</a>
             </div>
 
             <button class="hamburger" aria-label="Menu">
@@ -522,10 +701,43 @@
     <!-- Hero Section -->
     <header class="hero">
         <div class="container">
-            <h1>Compassionate Care, <br>Advanced Digital Support</h1>
-            <p>A centralized digital platform designed to streamline hospital operations and enhance the treatment journey for cancer patients at the National Cancer Institute of Sri Lanka.</p>
-            <div class="hero-buttons">
-                <a href="#services" class="btn btn-outline btn-lg" style="border-color: white; color: white;">Explore Services</a>
+            <div class="hero-copy">
+                <p class="hero-eyebrow">Apeksha Hospital in Sri Lanka</p>
+                <h1>Compassionate Care, <br>Advanced Digital Support</h1>
+                <p>A centralized digital platform designed to streamline hospital operations and enhance the treatment journey for cancer patients at the National Cancer Institute of Sri Lanka.</p>
+                <div class="hero-buttons">
+                    <a href="#services" class="btn btn-outline btn-lg">Explore Services</a>
+                </div>
+            </div>
+            <div class="hero-carousel" role="region" aria-label="Cancer care services in action">
+                <figure class="carousel-slide is-active" aria-hidden="false">
+                    <img src="public/images/appointment-management..jpg" alt="Doctor speaking with a patient during a consultation">
+                    <figcaption>Personalized care, every step of the way</figcaption>
+                </figure>
+                <figure class="carousel-slide" aria-hidden="true">
+                    <img src="public/images/930493732d6e680eb3d10667157393d4.jpg" alt="Digital medical records displayed on a tablet">
+                    <figcaption>Connected care through digital records</figcaption>
+                </figure>
+                <figure class="carousel-slide" aria-hidden="true">
+                    <img src="public/images/NTJimage0032.jpg" alt="Medicines prepared for patient care">
+                    <figcaption>Reliable access to essential medicines</figcaption>
+                </figure>
+                <figure class="carousel-slide" aria-hidden="true">
+                    <img src="public/images/motivation.jpg" alt="Buses ready to provide transport support">
+                    <figcaption>Support that helps patients get there</figcaption>
+                </figure>
+                <button class="carousel-control prev" type="button" aria-label="Previous image">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
+                </button>
+                <button class="carousel-control next" type="button" aria-label="Next image">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+                </button>
+                <div class="carousel-dots" role="group" aria-label="Choose an image">
+                    <button class="carousel-dot is-active" type="button" aria-label="Show image 1" aria-pressed="true"></button>
+                    <button class="carousel-dot" type="button" aria-label="Show image 2" aria-pressed="false"></button>
+                    <button class="carousel-dot" type="button" aria-label="Show image 3" aria-pressed="false"></button>
+                    <button class="carousel-dot" type="button" aria-label="Show image 4" aria-pressed="false"></button>
+                </div>
             </div>
         </div>
     </header>
@@ -571,8 +783,8 @@
                     <div class="service-icon">
                         <svg viewBox="0 0 24 24"><rect x="1" y="3" width="15" height="13"></rect><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle></svg>
                     </div>
-                    <h3>Transport & Support</h3>
-                    <p>Coordinated hospital transport schedules and personalized nutritional meal planning based on specific medical conditions.</p>
+                    <h3>Patient Support</h3>
+                    <p>Motivational content and personalized nutritional meal planning based on specific medical conditions.</p>
                 </a>
             </div>
         </div>
@@ -590,7 +802,7 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
                         <div>
                             <h4>Patient Welfare</h4>
-                            <p>Provide financial aid and essential medicical eqipment to underprivileged patients.</p>
+                            <p>Provide financial aid and essential medical equipment to underprivileged patients.</p>
                         </div>
                     </div>
                     <div class="donate-feature">
@@ -647,5 +859,54 @@
         </div>
     </footer>
 
+    <script>
+        (() => {
+            const carousel = document.querySelector('.hero-carousel');
+            if (!carousel) return;
+
+            const slides = Array.from(carousel.querySelectorAll('.carousel-slide'));
+            const dots = Array.from(carousel.querySelectorAll('.carousel-dot'));
+            let activeIndex = 0;
+            let autoplay;
+
+            const showSlide = (index) => {
+                activeIndex = (index + slides.length) % slides.length;
+                slides.forEach((slide, i) => {
+                    const isActive = i === activeIndex;
+                    slide.classList.toggle('is-active', isActive);
+                    slide.setAttribute('aria-hidden', String(!isActive));
+                    dots[i].classList.toggle('is-active', isActive);
+                    dots[i].setAttribute('aria-pressed', String(isActive));
+                });
+            };
+
+            const stopAutoplay = () => {
+                window.clearInterval(autoplay);
+                autoplay = null;
+            };
+
+            const startAutoplay = () => {
+                if (autoplay || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                autoplay = window.setInterval(() => showSlide(activeIndex + 1), 5000);
+            };
+
+            carousel.querySelector('.prev').addEventListener('click', () => showSlide(activeIndex - 1));
+            carousel.querySelector('.next').addEventListener('click', () => showSlide(activeIndex + 1));
+            dots.forEach((dot, i) => dot.addEventListener('click', () => showSlide(i)));
+
+            carousel.addEventListener('mouseenter', stopAutoplay);
+            carousel.addEventListener('mouseleave', startAutoplay);
+            carousel.addEventListener('focusin', stopAutoplay);
+            carousel.addEventListener('focusout', (event) => {
+                if (!carousel.contains(event.relatedTarget)) startAutoplay();
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) stopAutoplay();
+                else startAutoplay();
+            });
+
+            startAutoplay();
+        })();
+    </script>
 </body>
 </html>

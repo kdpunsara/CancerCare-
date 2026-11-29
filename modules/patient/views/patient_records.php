@@ -1,5 +1,99 @@
 <?php
 require_once __DIR__ . '/../patient_data.php';
+
+$record_search = isset($_GET['record_search']) ? strtolower(trim((string) $_GET['record_search'])) : '';
+$medical_record_rows = array();
+$total_record_count = count($medical_reports) + count($medical_records);
+$lab_result_count = 0;
+$imaging_count = 0;
+$latest_record_date = null;
+$latest_lab_date = null;
+$latest_imaging_date = null;
+$latest_clinical_date = null;
+
+foreach ($medical_reports as $report) {
+  $report_date = $report['report_date'] ?: $report['upload_date'];
+  $doctor_name = trim((string) $report['reporting_doctor_name']);
+  if ($doctor_name === '' && !empty($report['doctor_first_name'])) {
+    $doctor_name = 'Dr. ' . $report['doctor_first_name'] . ' ' . $report['doctor_last_name'];
+  }
+
+  if ($report['report_type'] === 'lab_result') {
+    $lab_result_count++;
+    if ($latest_lab_date === null || $report_date > $latest_lab_date) {
+      $latest_lab_date = $report_date;
+    }
+  } elseif ($report['report_type'] === 'scan') {
+    $imaging_count++;
+    if ($latest_imaging_date === null || $report_date > $latest_imaging_date) {
+      $latest_imaging_date = $report_date;
+    }
+  }
+  if ($latest_record_date === null || $report_date > $latest_record_date) {
+    $latest_record_date = $report_date;
+  }
+
+  $medical_record_rows[] = array(
+    'title' => $report['report_title'],
+    'type' => ucwords(str_replace('_', ' ', $report['report_type'])),
+    'date' => $report_date,
+    'doctor' => $doctor_name !== '' ? $doctor_name : '—',
+    'status' => 'Available',
+    'details' => $report['notes'],
+    'file_path' => '../../../modules/staff/views/' . ltrim($report['file_path'], '/\\')
+  );
+}
+
+foreach ($medical_records as $record) {
+  $details = array();
+  if (!empty($record['cancer_stage'])) {
+    $details[] = 'Stage: ' . $record['cancer_stage'];
+  }
+  if (!empty($record['treatment_plan'])) {
+    $details[] = 'Treatment plan: ' . $record['treatment_plan'];
+  }
+  if (!empty($record['clinical_notes'])) {
+    $details[] = $record['clinical_notes'];
+  }
+
+  $doctor_name = 'Dr. ' . $record['doctor_first_name'] . ' ' . $record['doctor_last_name'];
+  $medical_record_rows[] = array(
+    'title' => $record['diagnosis'],
+    'type' => 'Treatment Note',
+    'date' => $record['record_date'],
+    'doctor' => $doctor_name,
+    'status' => 'Reviewed',
+    'details' => implode("\n", $details),
+    'file_path' => ''
+  );
+  if ($latest_clinical_date === null || $record['record_date'] > $latest_clinical_date) {
+    $latest_clinical_date = $record['record_date'];
+  }
+  if ($latest_record_date === null || $record['record_date'] > $latest_record_date) {
+    $latest_record_date = $record['record_date'];
+  }
+}
+
+if ($record_search !== '') {
+  $medical_record_rows = array_values(array_filter($medical_record_rows, function ($record) use ($record_search) {
+    $searchable_text = strtolower(implode(' ', array(
+      $record['title'],
+      $record['type'],
+      $record['date'],
+      $record['doctor'],
+      $record['details']
+    )));
+    return strpos($searchable_text, $record_search) !== false;
+  }));
+}
+
+usort($medical_record_rows, function ($left, $right) {
+  return strcmp($right['date'], $left['date']);
+});
+
+$format_record_date = function ($date) {
+  return $date ? date('d M Y', strtotime($date)) : 'No records yet';
+};
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -96,32 +190,32 @@ require_once __DIR__ . '/../patient_data.php';
             <span class="icon icon-records" aria-hidden="true"></span>
           </div>
           <p class="stat-label">Total Records</p>
-          <p class="stat-value">11</p>
-          <p class="stat-sub">Since Feb 2026</p>
+          <p class="stat-value"><?= $total_record_count ?></p>
+          <p class="stat-sub">Latest: <?= htmlspecialchars($format_record_date($latest_record_date), ENT_QUOTES, 'UTF-8') ?></p>
         </div>
         <div class="card stat-card">
           <div class="stat-icon stat-icon-teal">
             <span class="icon icon-records" aria-hidden="true"></span>
           </div>
           <p class="stat-label">Lab Results</p>
-          <p class="stat-value">4</p>
-          <p class="stat-sub">Latest: 2 Jul 2026</p>
+          <p class="stat-value"><?= $lab_result_count ?></p>
+          <p class="stat-sub">Latest: <?= htmlspecialchars($format_record_date($latest_lab_date), ENT_QUOTES, 'UTF-8') ?></p>
         </div>
         <div class="card stat-card">
           <div class="stat-icon stat-icon-amber">
             <span class="icon icon-records" aria-hidden="true"></span>
           </div>
           <p class="stat-label">Imaging</p>
-          <p class="stat-value">3</p>
-          <p class="stat-sub">Latest: 18 Jun 2026</p>
+          <p class="stat-value"><?= $imaging_count ?></p>
+          <p class="stat-sub">Latest: <?= htmlspecialchars($format_record_date($latest_imaging_date), ENT_QUOTES, 'UTF-8') ?></p>
         </div>
         <div class="card stat-card">
           <div class="stat-icon stat-icon-yellow">
             <span class="icon icon-records" aria-hidden="true"></span>
           </div>
-          <p class="stat-label">Treatment Notes</p>
-          <p class="stat-value">4</p>
-          <p class="stat-sub">Latest: 21 Jun 2026</p>
+          <p class="stat-label">Clinical Notes</p>
+          <p class="stat-value"><?= count($medical_records) ?></p>
+          <p class="stat-sub">Latest: <?= htmlspecialchars($format_record_date($latest_clinical_date), ENT_QUOTES, 'UTF-8') ?></p>
         </div>
       </div>
 
@@ -133,16 +227,16 @@ require_once __DIR__ . '/../patient_data.php';
         <form class="search-bar" action="patient_records.php" method="get">
           <div class="search-field">
             <span class="icon icon-search" aria-hidden="true"></span>
-            <input type="text" name="q" placeholder="Search by record name, type or doctor…">
+            <input type="text" name="record_search" value="<?= htmlspecialchars(isset($_GET['record_search']) ? (string) $_GET['record_search'] : '', ENT_QUOTES, 'UTF-8') ?>" placeholder="Search by record name, type or doctor…">
           </div>
           <button type="submit" class="search-btn">Search</button>
         </form>
-        <p class="search-note">Search looks through all record categories below — lab results, imaging, treatment notes and more.</p>
+        <p class="search-note">Search uploaded reports and clinical records from your medical file.</p>
       </div>
 
       <div class="card list-card wide-card">
         <div class="list-card-header">
-          <h3>Lab Results</h3>
+          <h3>Medical Records</h3>
         </div>
 
         <div class="table-wrap">
@@ -153,172 +247,37 @@ require_once __DIR__ . '/../patient_data.php';
                 <th>Type</th>
                 <th>Date</th>
                 <th>Doctor</th>
+                <th>Details</th>
                 <th>Status</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              <?php foreach ($medical_reports as $report): ?>
+              <?php if (empty($medical_record_rows)): ?>
                 <tr>
-                  <td class="med-name"><?= htmlspecialchars($report['report_title']) ?></td>
-                  <td><?= htmlspecialchars(ucwords(str_replace('_', ' ', $report['report_type']))) ?></td>
-                  <td><?= htmlspecialchars(date('d M Y', strtotime($report['upload_date']))) ?></td>
-                  <td>Care Team</td>
-                  <td><span class="badge badge-done">Available</span></td>
-                  <td><a class="link-action" href="<?= htmlspecialchars($report['file_path']) ?>" target="_blank" rel="noopener">View</a></td>
+                  <td colspan="7" style="text-align: center; padding: 20px; color: var(--text-muted);">
+                    <?= $record_search !== '' ? 'No matching medical records found.' : 'No medical records have been uploaded yet.' ?>
+                  </td>
                 </tr>
-              <?php endforeach; ?>
-              <?php foreach ($medical_records as $record): ?>
-                <tr>
-                  <td class="med-name"><?= htmlspecialchars($record['diagnosis']) ?></td>
-                  <td>Treatment Note</td>
-                  <td><?= htmlspecialchars(date('d M Y', strtotime($record['record_date']))) ?></td>
-                  <td><?= htmlspecialchars('Dr. ' . $record['doctor_first_name'] . ' ' . $record['doctor_last_name']) ?></td>
-                  <td><span class="badge badge-done">Reviewed</span></td>
-                  <td><span class="link-action">View</span></td>
-                </tr>
-              <?php endforeach; ?>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card list-card wide-card">
-        <div class="list-card-header">
-          <h3>Imaging</h3>
-        </div>
-
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Record</th>
-                <th>Type</th>
-                <th>Date</th>
-                <th>Doctor</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="med-name">CT Scan — Chest &amp; Abdomen</td>
-                <td>Imaging</td>
-                <td>18 Jun 2026</td>
-                <td>Dr. Fernando</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
-              <tr>
-                <td class="med-name">Chest X-Ray</td>
-                <td>Imaging</td>
-                <td>21 May 2026</td>
-                <td>Dr. Fernando</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
-              <tr>
-                <td class="med-name">PET-CT Scan — Whole Body</td>
-                <td>Imaging</td>
-                <td>10 Feb 2026</td>
-                <td>Dr. Fernando</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card list-card wide-card">
-        <div class="list-card-header">
-          <h3>Treatment &amp; Consultation Notes</h3>
-        </div>
-
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Record</th>
-                <th>Type</th>
-                <th>Date</th>
-                <th>Doctor</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="med-name">Chemotherapy — Cycle 2 Summary</td>
-                <td>Treatment Note</td>
-                <td>21 Jun 2026</td>
-                <td>Dr. Fernando</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
-              <tr>
-                <td class="med-name">Chemotherapy — Cycle 1 Summary</td>
-                <td>Treatment Note</td>
-                <td>21 May 2026</td>
-                <td>Dr. Fernando</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
-              <tr>
-                <td class="med-name">Initial Oncology Consultation</td>
-                <td>Consultation Note</td>
-                <td>7 Feb 2026</td>
-                <td>Dr. Fernando</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
-              <tr>
-                <td class="med-name">Nutrition Assessment</td>
-                <td>Consultation Note</td>
-                <td>15 Feb 2026</td>
-                <td>Dietitian Perera</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card list-card wide-card">
-        <div class="list-card-header">
-          <h3>Pathology &amp; Other Records</h3>
-        </div>
-
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Record</th>
-                <th>Type</th>
-                <th>Date</th>
-                <th>Doctor</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="med-name">Biopsy Report — Lymph Node</td>
-                <td>Pathology</td>
-                <td>4 Feb 2026</td>
-                <td>Dr. Fernando</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
-              <tr>
-                <td class="med-name">Vaccination Record</td>
-                <td>Immunisation</td>
-                <td>28 Jan 2026</td>
-                <td>Dr. Silva</td>
-                <td><span class="badge badge-done">Reviewed</span></td>
-                <td><span class="link-action">View</span></td>
-              </tr>
+              <?php else: ?>
+                <?php foreach ($medical_record_rows as $record): ?>
+                  <tr>
+                    <td class="med-name"><?= htmlspecialchars($record['title'], ENT_QUOTES, 'UTF-8') ?></td>
+                    <td><?= htmlspecialchars($record['type'], ENT_QUOTES, 'UTF-8') ?></td>
+                    <td><?= htmlspecialchars($format_record_date($record['date']), ENT_QUOTES, 'UTF-8') ?></td>
+                    <td><?= htmlspecialchars($record['doctor'], ENT_QUOTES, 'UTF-8') ?></td>
+                    <td><?= $record['details'] !== '' ? nl2br(htmlspecialchars($record['details'], ENT_QUOTES, 'UTF-8')) : '—' ?></td>
+                    <td><span class="badge badge-done"><?= htmlspecialchars($record['status'], ENT_QUOTES, 'UTF-8') ?></span></td>
+                    <td>
+                      <?php if ($record['file_path'] !== ''): ?>
+                        <a class="link-action" href="<?= htmlspecialchars($record['file_path'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">View</a>
+                      <?php else: ?>
+                        —
+                      <?php endif; ?>
+                    </td>
+                  </tr>
+                <?php endforeach; ?>
+              <?php endif; ?>
             </tbody>
           </table>
         </div>

@@ -7,7 +7,11 @@
 $host = 'localhost';
 $username = 'root';
 $password = ''; // Default XAMPP MySQL password is empty
+<<<<<<< HEAD
 $database = 'cancer care system';
+=======
+$database = getenv('CANCERCARE_DB_NAME') ?: 'caner care';
+>>>>>>> 45f058f7cab65f5f7a9f8574c7130ab33bae1849
 
 // 2. Create the Connection (Object-Oriented MySQLi)
 $conn = new mysqli($host, $username, $password, $database);

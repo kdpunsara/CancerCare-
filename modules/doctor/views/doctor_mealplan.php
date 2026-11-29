@@ -119,6 +119,25 @@ $assign_template_id = intval($_GET['template'] ?? 0);
 $is_edit           = isset($_GET['edit']);
 $default_type      = (isset($_GET['custom']) && $assign_template_id === 0) ? 'custom' : 'template';
 
+if ($is_edit && !isset($_GET['template']) && $assign_patient_id > 0) {
+    $stmt_existing_plan = $conn->prepare("SELECT template_id
+                                          FROM mealplan
+                                          WHERE patient_user_id = ? AND doctor_user_id = ? AND plan_date >= CURDATE()
+                                          ORDER BY plan_date ASC
+                                          LIMIT 1");
+    $stmt_existing_plan->bind_param("ii", $assign_patient_id, $doctor_id);
+    $stmt_existing_plan->execute();
+    $existing_plan = $stmt_existing_plan->get_result()->fetch_assoc();
+
+    if ($existing_plan) {
+        if ($existing_plan['template_id'] === null) {
+            $default_type = 'custom';
+        } else {
+            $assign_template_id = intval($existing_plan['template_id']);
+        }
+    }
+}
+
 $palette = ['#4f6ef7', '#7c3aed', '#d97706', '#0d9488', '#059669', '#101a33'];
 ?>
 <!DOCTYPE html>
@@ -377,7 +396,7 @@ $palette = ['#4f6ef7', '#7c3aed', '#d97706', '#0d9488', '#059669', '#101a33'];
                 <select name="template_id" id="templateSelect">
                     <option value="">-- Choose Cancer Type Template --</option>
                     <?php foreach ($templates as $t): ?>
-                        <option value="<?php echo $t['template_id']; ?>" <?php echo $assign_template_id === $t['template_id'] ? 'selected' : ''; ?>>
+                        <option value="<?php echo $t['template_id']; ?>" <?php echo $assign_template_id === intval($t['template_id']) ? 'selected' : ''; ?>>
                             <?php echo htmlspecialchars($t['template_name']); ?> (<?php echo intval($t['duration_days']); ?> days)
                         </option>
                     <?php endforeach; ?>

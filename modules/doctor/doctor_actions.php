@@ -17,7 +17,36 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $action = $_POST['action'] ?? '';
 
 switch ($action) {
+               // --- ACTION: ADD A MOTIVATION RESOURCE ---
+        case 'add_motivation_resource':
+            $title        = trim($_POST['title'] ?? '');
+            $category     = trim($_POST['category'] ?? '');
+            $content_type = trim($_POST['content_type'] ?? 'Message');
+            $content_url  = trim($_POST['content_url'] ?? '');
+            $description  = trim($_POST['description'] ?? '');
 
+            if ($title === '' || $category === '' || $content_url === '' || $description === '') {
+                header("Location: views/doctor_motivation.php?error=invalid_resource");
+                exit();
+            }
+
+            // Auto-add https:// if the doctor typed a bare domain
+            if (!preg_match('~^https?://~i', $content_url)) {
+                $content_url = 'https://' . $content_url;
+            }
+
+            $sql = "INSERT INTO motivationresource
+                        (title, content_type, content_url, description, category, published_date, is_active)
+                    VALUES (?, ?, ?, ?, ?, CURDATE(), 1)";
+            $stmt = $conn->prepare($sql);
+            $stmt->bind_param("sssss", $title, $content_type, $content_url, $description, $category);
+
+            if ($stmt->execute()) {
+                header("Location: views/doctor_motivation.php?msg=added");
+            } else {
+                header("Location: views/doctor_motivation.php?error=db_error");
+            }
+            exit();
         // --- ACTION: UPDATE MEDICAL RECORD / DIAGNOSIS ---
         case 'update_diagnosis':
             $record_id            = intval($_POST['record_id'] ?? 0);

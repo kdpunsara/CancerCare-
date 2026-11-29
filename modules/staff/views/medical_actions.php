@@ -1,23 +1,30 @@
+
 <?php
 // ==========================================
 // MEDICAL ACTIONS HANDLER
-// Forms walin enna actions okkoma methanin handle karanawa
 // ==========================================
 
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
 session_start();
 
-// DB connection eka
 require_once __DIR__ . '/../../../config/database.php';
+
+if (!$conn) {
+    die("Database connection failed.");
+}
+
+$conn->set_charset("utf8mb4");
 
 $action = $_POST['action'] ?? $_GET['action'] ?? '';
 
 switch ($action) {
 
-    // ---------- PATIENTS ----------
+    // PATIENTS
     case 'register_patient':
         registerPatient($conn);
         break;
@@ -30,20 +37,30 @@ switch ($action) {
         deletePatient($conn);
         break;
 
-    // ---------- APPOINTMENTS ----------
+    // APPOINTMENTS
     case 'create_appointment':
         createAppointment($conn);
+        break;
+
+    case 'update_appointment':
+        updateAppointment($conn);
         break;
 
     case 'delete_appointment':
         deleteAppointment($conn);
         break;
 
-    // ---------- BENEFACTOR DONATIONS ----------
+    // BENEFACTOR DONATIONS
     case 'update_donation_status':
         updateDonationStatus($conn);
         break;
 
+    // BENEFACTOR SUPPORT REQUESTS
+    case 'send_support_request':
+        sendSupportRequest($conn);
+        break;
+
+    // STAFF
     case 'update_staff_profile':
         updateStaffProfile($conn);
         break;
@@ -58,41 +75,45 @@ switch ($action) {
 // HELPER FUNCTIONS
 // ==========================================
 
-// Register form ekata error ekak ekka ayeth yawanna
 function backWithError($message) {
     $_SESSION['error'] = $message;
-    $_SESSION['old']   = $_POST;
-    unset($_SESSION['old']['password']); // password eka session eke save karanna epa
+    $_SESSION['old'] = $_POST;
+
+    unset($_SESSION['old']['password']);
+
     header("Location: Register_patient.php");
     exit;
 }
 
-// Patients list page ekata message ekak ekka yawanna
 function backToPatients($msg, $reason = '') {
     $url = 'staff_patient.php?msg=' . urlencode($msg);
+
     if ($reason !== '') {
         $url .= '&reason=' . urlencode($reason);
     }
+
     header("Location: " . $url);
     exit;
 }
 
-// Appointments page ekata message ekak ekka yawanna
 function backToAppointments($msg, $reason = '') {
     $url = 'staff_appointment.php?msg=' . urlencode($msg);
+
     if ($reason !== '') {
         $url .= '&reason=' . urlencode($reason);
     }
+
     header("Location: " . $url);
     exit;
 }
 
-// Benefactor requests page ekata message ekak ekka yawanna
 function backToBenefactor($msg, $reason = '') {
     $url = 'benefactor.php?msg=' . urlencode($msg);
+
     if ($reason !== '') {
         $url .= '&reason=' . urlencode($reason);
     }
+
     header("Location: " . $url);
     exit;
 }
@@ -102,38 +123,71 @@ function backToStaffProfile($query) {
     exit;
 }
 
-// Doctor kenek Doctor table eke thiyenawada
+
+// ==========================================
+// DOCTOR EXISTS
+// ==========================================
+
 function doctorExists($conn, $doctorId) {
-    $stmt = $conn->prepare("SELECT user_id FROM `Doctor` WHERE user_id = ?");
+
+    $stmt = $conn->prepare(
+        "SELECT user_id FROM `Doctor` WHERE user_id = ?"
+    );
+
     $stmt->bind_param("i", $doctorId);
     $stmt->execute();
     $stmt->store_result();
+
     $exists = $stmt->num_rows > 0;
+
     $stmt->close();
+
     return $exists;
 }
 
-// Patient kenek Patient table eke thiyenawada
+
+// ==========================================
+// PATIENT EXISTS
+// ==========================================
+
 function patientExists($conn, $patientId) {
-    $stmt = $conn->prepare("SELECT user_id FROM `Patient` WHERE user_id = ?");
+
+    $stmt = $conn->prepare(
+        "SELECT user_id FROM `Patient` WHERE user_id = ?"
+    );
+
     $stmt->bind_param("i", $patientId);
     $stmt->execute();
     $stmt->store_result();
+
     $exists = $stmt->num_rows > 0;
+
     $stmt->close();
+
     return $exists;
 }
 
-// Appointment eka create karana staff member ge user_id eka
-// (login session eke thiyenawanam eka, nathnam mulinma thiyena staff user)
+
+// ==========================================
+// CURRENT STAFF ID
+// ==========================================
+
 function currentStaffId($conn) {
+
     foreach (['user_id', 'staff_id', 'uid'] as $key) {
         if (!empty($_SESSION[$key])) {
             return (int)$_SESSION[$key];
         }
     }
 
-    $res = $conn->query("SELECT user_id FROM `user` WHERE role = 'staff' ORDER BY user_id ASC LIMIT 1");
+    $res = $conn->query(
+        "SELECT user_id
+         FROM `user`
+         WHERE role = 'staff'
+         ORDER BY user_id ASC
+         LIMIT 1"
+    );
+
     $row = $res ? $res->fetch_assoc() : null;
 
     return $row ? (int)$row['user_id'] : 0;
@@ -141,9 +195,41 @@ function currentStaffId($conn) {
 
 
 // ==========================================
-// REGISTER PATIENT
-// `user` table (login details) + `Patient` table (medical details)
+// NORMALIZE APPOINTMENT TIME
 // ==========================================
+
+function normalizeAppointmentTime($value) {
+
+    $value = trim((string)$value);
+
+    if (!preg_match(
+        '/^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?$/',
+        $value,
+        $matches
+    )) {
+        return false;
+    }
+
+    $hour = (int)$matches[1];
+    $minute = (int)$matches[2];
+    $second = isset($matches[3]) ? (int)$matches[3] : 0;
+
+    if (
+        $hour < 0 || $hour > 23 ||
+        $minute < 0 || $minute > 59 ||
+        $second < 0 || $second > 59
+    ) {
+        return false;
+    }
+
+    return sprintf('%02d:%02d:%02d', $hour, $minute, $second);
+}
+
+
+// ==========================================
+// REGISTER PATIENT
+// ==========================================
+
 function registerPatient($conn) {
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -151,75 +237,99 @@ function registerPatient($conn) {
         exit;
     }
 
-    // ---- Form data ganna ----
-    $username          = trim($_POST['username'] ?? '');
-    $first_name        = trim($_POST['first_name'] ?? '');
-    $last_name         = trim($_POST['last_name'] ?? '');
-    $password_plain    = $_POST['password'] ?? '';
-    $dob               = trim($_POST['dob'] ?? '');
-    $gender            = $_POST['gender'] ?? '';
-    $nic               = trim($_POST['nic'] ?? '');
-    $phone             = trim($_POST['phone'] ?? '');
-    $email             = trim($_POST['email'] ?? '');
-    $address           = trim($_POST['address'] ?? '');
-    $city              = trim($_POST['city'] ?? '');
-    $blood_group       = $_POST['blood_group'] ?? '';
+    $username = trim($_POST['username'] ?? '');
+    $first_name = trim($_POST['first_name'] ?? '');
+    $last_name = trim($_POST['last_name'] ?? '');
+    $password_plain = $_POST['password'] ?? '';
+    $dob = trim($_POST['dob'] ?? '');
+    $gender = $_POST['gender'] ?? '';
+    $nic = trim($_POST['nic'] ?? '');
+    $phone = trim($_POST['phone'] ?? '');
+    $email = trim($_POST['email'] ?? '');
+    $address = trim($_POST['address'] ?? '');
+    $city = trim($_POST['city'] ?? '');
+    $blood_group = $_POST['blood_group'] ?? '';
     $emergency_contact = trim($_POST['emergency_contact'] ?? '');
-    $cancer_type       = $_POST['cancer_type'] ?? '';
-    $stage             = $_POST['stage'] ?? '';
-    $assigned_doctor   = (int)($_POST['assigned_doctor'] ?? 0);
-    $treatment_plan    = trim($_POST['treatment_plan'] ?? '');
-    $allergies         = trim($_POST['allergies'] ?? '');
-    $status            = $_POST['status'] ?? 'active';
+    $cancer_type = $_POST['cancer_type'] ?? '';
+    $stage = $_POST['stage'] ?? '';
+    $assigned_doctor = (int)($_POST['assigned_doctor'] ?? 0);
+    $treatment_plan = trim($_POST['treatment_plan'] ?? '');
+    $allergies = trim($_POST['allergies'] ?? '');
+    $status = $_POST['status'] ?? 'active';
 
-    // ---- Validation ----
-    if ($username === '' || $first_name === '' || $last_name === '' || $nic === '' || $phone === '' || $email === '' || $password_plain === '') {
+    if (
+        $username === '' ||
+        $first_name === '' ||
+        $last_name === '' ||
+        $nic === '' ||
+        $phone === '' ||
+        $email === '' ||
+        $password_plain === ''
+    ) {
         backWithError("Please fill all required fields.");
     }
 
-    // Username eka simple widiyata validate karanawa (letters, numbers, dot, underscore, dash)
     if (!preg_match('/^[A-Za-z0-9._-]{3,50}$/', $username)) {
-        backWithError("Username must be 3-50 characters and can only contain letters, numbers, dots, underscores or dashes.");
+        backWithError("Invalid username.");
     }
 
-    // '!' dana nisa welawa 00:00 wenawa (adama upan patiyekuth hari wenawa)
     $dobDate = DateTime::createFromFormat('!Y-m-d', $dob);
-    if (!$dobDate || $dobDate->format('Y-m-d') !== $dob || $dobDate > new DateTime('today')) {
+
+    if (
+        !$dobDate ||
+        $dobDate->format('Y-m-d') !== $dob ||
+        $dobDate > new DateTime('today')
+    ) {
         backWithError("Please enter a valid date of birth.");
     }
-    $age = $dobDate->diff(new DateTime('today'))->y; // DOB eken age eka hadanawa
 
-    if (!in_array($gender, ['male', 'female'], true)) {
+    $age = $dobDate->diff(new DateTime('today'))->y;
+
+    if (!in_array($gender, ['male', 'female', 'other'], true)) {
         backWithError("Please select a valid gender.");
     }
+
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         backWithError("Please enter a valid email address.");
     }
-    if ($cancer_type === '' || $stage === '' || $assigned_doctor <= 0) {
+
+    if (
+        $cancer_type === '' ||
+        $stage === '' ||
+        $assigned_doctor <= 0
+    ) {
         backWithError("Please fill all medical information fields.");
     }
-    if (!in_array($status, ['active', 'critical', 'stable', 'scheduled'], true)) {
+
+    if (!in_array($status, ['active', 'stable', 'scheduled'], true)) {
         $status = 'active';
     }
 
     try {
-        // ---- Username duplicate check (`user` table) ----
-        $check = $conn->prepare("SELECT user_id FROM `user` WHERE username = ?");
+
+        $check = $conn->prepare(
+            "SELECT user_id FROM `user` WHERE username = ?"
+        );
+
         $check->bind_param("s", $username);
         $check->execute();
         $check->store_result();
+
         $usernameExists = $check->num_rows > 0;
         $check->close();
 
         if ($usernameExists) {
-            backWithError("This username is already taken. Please choose a different username.");
+            backWithError("This username is already taken.");
         }
 
-        // ---- NIC duplicate check ----
-        $check = $conn->prepare("SELECT user_id FROM `Patient` WHERE nic = ?");
+        $check = $conn->prepare(
+            "SELECT user_id FROM `Patient` WHERE nic = ?"
+        );
+
         $check->bind_param("s", $nic);
         $check->execute();
         $check->store_result();
+
         $nicExists = $check->num_rows > 0;
         $check->close();
 
@@ -227,44 +337,97 @@ function registerPatient($conn) {
             backWithError("This NIC is already registered.");
         }
 
-        // ---- Doctor kenek thiyenawada balanna ----
         if (!doctorExists($conn, $assigned_doctor)) {
-            backWithError("Selected doctor was not found. Please choose a valid doctor.");
+            backWithError("Selected doctor was not found.");
         }
 
-        $password_hash = password_hash($password_plain, PASSWORD_DEFAULT);
+        $password_hash = password_hash(
+            $password_plain,
+            PASSWORD_DEFAULT
+        );
 
-        // ---- Transaction: user + Patient dekatama insert wenawa, nathnam kisima ekak nemei ----
         $conn->begin_transaction();
 
-        // Aluth user_id eka (last user_id + 1)
-        $res    = $conn->query("SELECT COALESCE(MAX(user_id), 100000) + 1 AS next_id FROM `user` FOR UPDATE");
+        $res = $conn->query(
+            "SELECT COALESCE(MAX(user_id), 100000) + 1 AS next_id
+             FROM `user`
+             FOR UPDATE"
+        );
+
         $userId = (int)$res->fetch_assoc()['next_id'];
 
-        // 1) `user` table ekata login details (username eka staff kenek visinma danna eka)
         $stmt = $conn->prepare(
             "INSERT INTO `user`
-                (user_id, username, email, password_hash, must_change_password, phone, role, status)
-             VALUES (?, ?, ?, ?, 1, ?, 'patient', 'active')"
+            (
+                user_id,
+                username,
+                email,
+                password_hash,
+                must_change_password,
+                phone,
+                role,
+                status
+            )
+            VALUES (?, ?, ?, ?, 1, ?, 'patient', 'active')"
         );
-        $stmt->bind_param("issss", $userId, $username, $email, $password_hash, $phone);
+
+        $stmt->bind_param(
+            "issss",
+            $userId,
+            $username,
+            $email,
+            $password_hash,
+            $phone
+        );
+
         $stmt->execute();
         $stmt->close();
 
-        // 2) `Patient` table ekata medical details
         $stmt = $conn->prepare(
             "INSERT INTO `Patient`
-                (user_id, nic, first_name, last_name, dob, gender, address, city, blood_group,
-                 allergies, age, emergency_contact, cancer_type, stage, assigned_doctor,
-                 treatment_plan, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            (
+                user_id,
+                nic,
+                first_name,
+                last_name,
+                dob,
+                gender,
+                address,
+                city,
+                blood_group,
+                allergies,
+                age,
+                emergency_contact,
+                cancer_type,
+                stage,
+                assigned_doctor,
+                treatment_plan,
+                status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         );
+
         $stmt->bind_param(
             "isssssssssisssiss",
-            $userId, $nic, $first_name, $last_name, $dob, $gender, $address, $city, $blood_group,
-            $allergies, $age, $emergency_contact, $cancer_type, $stage, $assigned_doctor,
-            $treatment_plan, $status
+            $userId,
+            $nic,
+            $first_name,
+            $last_name,
+            $dob,
+            $gender,
+            $address,
+            $city,
+            $blood_group,
+            $allergies,
+            $age,
+            $emergency_contact,
+            $cancer_type,
+            $stage,
+            $assigned_doctor,
+            $treatment_plan,
+            $status
         );
+
         $stmt->execute();
         $stmt->close();
 
@@ -273,12 +436,21 @@ function registerPatient($conn) {
         backToPatients('registered');
 
     } catch (Throwable $e) {
-        try { $conn->rollback(); } catch (Throwable $ignore) {}
 
-        if ($e instanceof mysqli_sql_exception && (int)$e->getCode() === 1062) {
+        try {
+            $conn->rollback();
+        } catch (Throwable $ignore) {}
+
+        error_log("Patient Registration Error: " . $e->getMessage());
+
+        if (
+            $e instanceof mysqli_sql_exception &&
+            (int)$e->getCode() === 1062
+        ) {
             backWithError("This username, NIC or email is already registered.");
         }
-        backWithError("Registration failed: " . $e->getMessage());
+
+        backWithError("Patient registration failed. Please check the details.");
     }
 }
 
@@ -286,6 +458,7 @@ function registerPatient($conn) {
 // ==========================================
 // UPDATE PATIENT
 // ==========================================
+
 function updatePatient($conn) {
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -293,67 +466,90 @@ function updatePatient($conn) {
         exit;
     }
 
-    $id              = (int)($_POST['id'] ?? 0);
-    $first_name      = trim($_POST['first_name'] ?? '');
-    $last_name       = trim($_POST['last_name'] ?? '');
-    $age             = trim($_POST['age'] ?? '');
-    $cancer_type     = trim($_POST['cancer_type'] ?? '');
-    $stage           = trim($_POST['stage'] ?? '');
-    $status          = trim($_POST['status'] ?? '');
+    $id = (int)($_POST['id'] ?? 0);
+    $first_name = trim($_POST['first_name'] ?? '');
+    $last_name = trim($_POST['last_name'] ?? '');
+    $age = trim($_POST['age'] ?? '');
+    $cancer_type = trim($_POST['cancer_type'] ?? '');
+    $stage = trim($_POST['stage'] ?? '');
+    $status = trim($_POST['status'] ?? '');
     $assigned_doctor = (int)($_POST['assigned_doctor'] ?? 0);
 
     if ($id <= 0) {
         backToPatients('error', 'Invalid patient.');
     }
+
     if ($first_name === '' || $last_name === '') {
         backToPatients('error', 'First name and last name are required.');
     }
+
     if (!ctype_digit($age) || (int)$age > 120) {
-        backToPatients('error', 'Age must be a number between 0 and 120.');
+        backToPatients('error', 'Invalid age.');
     }
+
     $age = (int)$age;
 
     if ($cancer_type === '') {
         backToPatients('error', 'Please select a cancer type.');
     }
+
     if (!in_array($stage, ['I', 'II', 'III', 'IV'], true)) {
         backToPatients('error', 'Please select a valid stage.');
     }
-    if (!in_array($status, ['active', 'critical', 'stable', 'scheduled'], true)) {
+
+    if (!in_array($status, ['active', 'stable', 'scheduled'], true)) {
         backToPatients('error', 'Please select a valid status.');
     }
 
     try {
+
         if (!doctorExists($conn, $assigned_doctor)) {
             backToPatients('error', 'Selected doctor was not found.');
         }
 
         $stmt = $conn->prepare(
             "UPDATE `Patient`
-                SET first_name = ?, last_name = ?, age = ?, cancer_type = ?,
-                    stage = ?, status = ?, assigned_doctor = ?
-              WHERE user_id = ?"
+             SET
+                first_name = ?,
+                last_name = ?,
+                age = ?,
+                cancer_type = ?,
+                stage = ?,
+                status = ?,
+                assigned_doctor = ?
+             WHERE user_id = ?"
         );
+
         $stmt->bind_param(
             "ssisssii",
-            $first_name, $last_name, $age, $cancer_type,
-            $stage, $status, $assigned_doctor, $id
+            $first_name,
+            $last_name,
+            $age,
+            $cancer_type,
+            $stage,
+            $status,
+            $assigned_doctor,
+            $id
         );
+
         $stmt->execute();
         $stmt->close();
 
         backToPatients('updated');
 
     } catch (Throwable $e) {
-        backToPatients('error', 'Update failed: ' . $e->getMessage());
+
+        error_log("Patient Update Error: " . $e->getMessage());
+
+        backToPatients('error', 'Patient update failed.');
     }
 }
 
 
 // ==========================================
 // DELETE PATIENT
-// `Patient` row eka + `user` row eka dekama delete wenawa
 // ==========================================
+
 function deletePatient($conn) {
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -368,11 +564,16 @@ function deletePatient($conn) {
     }
 
     try {
+
         $conn->begin_transaction();
 
-        $stmt = $conn->prepare("DELETE FROM `Patient` WHERE user_id = ?");
+        $stmt = $conn->prepare(
+            "DELETE FROM `Patient` WHERE user_id = ?"
+        );
+
         $stmt->bind_param("i", $id);
         $stmt->execute();
+
         $deleted = $stmt->affected_rows;
         $stmt->close();
 
@@ -381,7 +582,11 @@ function deletePatient($conn) {
             backToPatients('error', 'Patient not found.');
         }
 
-        $stmt = $conn->prepare("DELETE FROM `user` WHERE user_id = ? AND role = 'patient'");
+        $stmt = $conn->prepare(
+            "DELETE FROM `user`
+             WHERE user_id = ? AND role = 'patient'"
+        );
+
         $stmt->bind_param("i", $id);
         $stmt->execute();
         $stmt->close();
@@ -391,25 +596,32 @@ function deletePatient($conn) {
         backToPatients('deleted');
 
     } catch (Throwable $e) {
-        try { $conn->rollback(); } catch (Throwable $ignore) {}
 
-        // 1451 = wenath tables (appointments, reports...) me patient ta link wela thiyenawa
-        if ($e instanceof mysqli_sql_exception && (int)$e->getCode() === 1451) {
+        try {
+            $conn->rollback();
+        } catch (Throwable $ignore) {}
+
+        if (
+            $e instanceof mysqli_sql_exception &&
+            (int)$e->getCode() === 1451
+        ) {
             backToPatients(
                 'error',
-                'This patient has related records (appointments, reports, etc.) and cannot be deleted.'
+                'This patient has related records and cannot be deleted.'
             );
         }
-        backToPatients('error', 'Delete failed: ' . $e->getMessage());
+
+        error_log("Patient Delete Error: " . $e->getMessage());
+
+        backToPatients('error', 'Patient delete failed.');
     }
 }
 
 
 // ==========================================
 // CREATE APPOINTMENT
-// Appointment(appointment_id, patient_user_id, doctor_user_id, staff_user_id,
-//             appointment_date, appointment_time, reason)
 // ==========================================
+
 function createAppointment($conn) {
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -417,100 +629,144 @@ function createAppointment($conn) {
         exit;
     }
 
-    // ---- Form data ganna ----
-    $patient_id       = (int)($_POST['patient_id'] ?? 0);
-    $doctor_id        = (int)($_POST['doctor_id'] ?? 0);
+    $patient_id = (int)($_POST['patient_id'] ?? 0);
+    $doctor_id = (int)($_POST['doctor_id'] ?? 0);
     $appointment_date = trim($_POST['appointment_date'] ?? '');
     $appointment_time = trim($_POST['appointment_time'] ?? '');
-    $type             = trim($_POST['type'] ?? '');
-    $status           = trim($_POST['status'] ?? 'pending');
+    $type = trim($_POST['type'] ?? '');
+    $status = strtolower(trim($_POST['status'] ?? 'pending'));
 
-    // ---- Validation ----
     if ($patient_id <= 0) {
         backToAppointments('error', 'Please select a patient.');
     }
+
     if ($doctor_id <= 0) {
         backToAppointments('error', 'Please select a doctor.');
     }
-    if ($appointment_date === '') {
-        backToAppointments('error', 'Please select an appointment date.');
-    }
-    if ($appointment_time === '') {
-        backToAppointments('error', 'Please select an appointment time.');
+
+    if ($appointment_date === '' || $appointment_time === '') {
+        backToAppointments('error', 'Please select date and time.');
     }
 
-    $validTypes = ['Consultation', 'Follow-up', 'Treatment', 'Check-up', 'Screening'];
+    $validTypes = [
+        'Consultation',
+        'Follow-up',
+        'Treatment',
+        'Check-up',
+        'Screening'
+    ];
+
     if (!in_array($type, $validTypes, true)) {
-        backToAppointments('error', 'Please select a valid appointment type.');
+        backToAppointments('error', 'Invalid appointment type.');
     }
 
-    $validStatuses = ['pending', 'confirmed', 'cancelled', 'completed'];
+    $validStatuses = [
+        'pending',
+        'confirmed',
+        'cancelled',
+        'completed'
+    ];
+
     if (!in_array($status, $validStatuses, true)) {
         $status = 'pending';
     }
 
-    // Date eka hariyata thiyenawada, ithuru ada wada passe wenna ba
     $dateObject = DateTime::createFromFormat('!Y-m-d', $appointment_date);
-    if (!$dateObject || $dateObject->format('Y-m-d') !== $appointment_date) {
+
+    if (
+        !$dateObject ||
+        $dateObject->format('Y-m-d') !== $appointment_date ||
+        $dateObject < new DateTime('today')
+    ) {
         backToAppointments('error', 'Invalid appointment date.');
     }
-    if ($dateObject < new DateTime('today')) {
-        backToAppointments('error', 'Appointment date cannot be in the past.');
-    }
 
-    $timeObject = DateTime::createFromFormat('H:i', $appointment_time);
-    if (!$timeObject || $timeObject->format('H:i') !== $appointment_time) {
+    $normalizedTime = normalizeAppointmentTime($appointment_time);
+
+    if ($normalizedTime === false) {
         backToAppointments('error', 'Invalid appointment time.');
     }
 
+    $appointment_time = $normalizedTime;
+
     try {
+
         if (!patientExists($conn, $patient_id)) {
-            backToAppointments('error', 'Selected patient does not exist.');
+            backToAppointments('error', 'Patient does not exist.');
         }
+
         if (!doctorExists($conn, $doctor_id)) {
-            backToAppointments('error', 'Selected doctor does not exist.');
+            backToAppointments('error', 'Doctor does not exist.');
         }
 
-        // Me appointment eka hadanne kawuda (staff member)
         $staff_id = currentStaffId($conn);
+
         if ($staff_id <= 0) {
-            backToAppointments('error', 'No staff user found to create the appointment.');
+            backToAppointments('error', 'No staff user found.');
         }
 
-        // Doctor ta ekama welawata thawa appointment ekak thiyenawada
         $stmt = $conn->prepare(
-            "SELECT appointment_id FROM `Appointment`
-              WHERE doctor_user_id = ? AND appointment_date = ?
-                                AND appointment_time = ?"
+            "SELECT appointment_id
+             FROM `Appointment`
+             WHERE doctor_user_id = ?
+             AND appointment_date = ?
+             AND appointment_time = ?"
         );
-        $stmt->bind_param("iss", $doctor_id, $appointment_date, $appointment_time);
+
+        $stmt->bind_param(
+            "iss",
+            $doctor_id,
+            $appointment_date,
+            $appointment_time
+        );
+
         $stmt->execute();
         $stmt->store_result();
+
         $busy = $stmt->num_rows > 0;
         $stmt->close();
 
         if ($busy) {
-            backToAppointments('error', 'This doctor already has an appointment at that date and time.');
+            backToAppointments('error', 'Doctor already has an appointment at this time.');
         }
 
-        // ---- Insert ----
         $conn->begin_transaction();
 
-        // Aluth appointment_id eka (last id + 1)
-        $res           = $conn->query("SELECT COALESCE(MAX(appointment_id), 0) + 1 AS next_id FROM `Appointment` FOR UPDATE");
+        $res = $conn->query(
+            "SELECT COALESCE(MAX(appointment_id), 0) + 1 AS next_id
+             FROM `Appointment`
+             FOR UPDATE"
+        );
+
         $appointmentId = (int)$res->fetch_assoc()['next_id'];
 
         $stmt = $conn->prepare(
             "INSERT INTO `Appointment`
-                (appointment_id, patient_user_id, doctor_user_id, staff_user_id,
-                 appointment_date, appointment_time, reason)
-             VALUES (?, ?, ?, ?, ?, ?, ?)"
+            (
+                appointment_id,
+                patient_user_id,
+                doctor_user_id,
+                staff_user_id,
+                appointment_date,
+                appointment_time,
+                reason,
+                status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         );
+
         $stmt->bind_param(
-            "iiiisss",
-            $appointmentId, $patient_id, $doctor_id, $staff_id,
-            $appointment_date, $appointment_time, $type
+            "iiiissss",
+            $appointmentId,
+            $patient_id,
+            $doctor_id,
+            $staff_id,
+            $appointment_date,
+            $appointment_time,
+            $type,
+            $status
         );
+
         $stmt->execute();
         $stmt->close();
 
@@ -519,13 +775,184 @@ function createAppointment($conn) {
         backToAppointments('created');
 
     } catch (Throwable $e) {
-        try { $conn->rollback(); } catch (Throwable $ignore) {}
 
-        // 1452 = patient / doctor / staff reference eka hariyata nemei
-        if ($e instanceof mysqli_sql_exception && (int)$e->getCode() === 1452) {
-            backToAppointments('error', 'Invalid patient, doctor or staff reference. Please check the selected values.');
+        try {
+            $conn->rollback();
+        } catch (Throwable $ignore) {}
+
+        error_log("Appointment Create Error: " . $e->getMessage());
+
+        backToAppointments('error', 'Appointment creation failed.');
+    }
+}
+
+
+// ==========================================
+// UPDATE APPOINTMENT
+// ==========================================
+
+function updateAppointment($conn) {
+
+    if (
+        $_SERVER['REQUEST_METHOD'] !== 'POST' ||
+        ($_SESSION['role'] ?? '') !== 'staff'
+    ) {
+        header("Location: ../../../login.php");
+        exit;
+    }
+
+    $appointment_id = (int)($_POST['appointment_id'] ?? 0);
+    $patient_id = (int)($_POST['patient_id'] ?? 0);
+    $doctor_id = (int)($_POST['doctor_id'] ?? 0);
+    $appointment_date = trim($_POST['appointment_date'] ?? '');
+    $appointment_time = trim($_POST['appointment_time'] ?? '');
+    $type = trim($_POST['type'] ?? '');
+    $status = strtolower(trim($_POST['status'] ?? ''));
+
+    if ($appointment_id <= 0) {
+        backToAppointments('error', 'Invalid appointment.');
+    }
+
+    if ($patient_id <= 0 || !patientExists($conn, $patient_id)) {
+        backToAppointments('error', 'Invalid patient.');
+    }
+
+    if ($doctor_id <= 0 || !doctorExists($conn, $doctor_id)) {
+        backToAppointments('error', 'Invalid doctor.');
+    }
+
+    $dateObject = DateTime::createFromFormat('!Y-m-d', $appointment_date);
+
+    if (!$dateObject || $dateObject->format('Y-m-d') !== $appointment_date) {
+        backToAppointments('error', 'Invalid appointment date.');
+    }
+
+    if ($appointment_time !== '') {
+        $normalizedTime = normalizeAppointmentTime($appointment_time);
+
+        if ($normalizedTime === false) {
+            backToAppointments('error', 'Invalid appointment time.');
         }
-        backToAppointments('error', 'Appointment creation failed: ' . $e->getMessage());
+
+        $appointment_time = $normalizedTime;
+    }
+
+    $validTypes = [
+        'Consultation',
+        'Follow-up',
+        'Treatment',
+        'Check-up',
+        'Screening'
+    ];
+
+    if (!in_array($type, $validTypes, true)) {
+        backToAppointments('error', 'Invalid appointment type.');
+    }
+
+    $validStatuses = [
+        'pending',
+        'confirmed',
+        'cancelled',
+        'completed'
+    ];
+
+    if (!in_array($status, $validStatuses, true)) {
+        backToAppointments('error', 'Invalid appointment status.');
+    }
+
+    try {
+
+        $check = $conn->prepare(
+            "SELECT appointment_id, appointment_time
+             FROM `Appointment`
+             WHERE appointment_id = ?"
+        );
+
+        $check->bind_param("i", $appointment_id);
+        $check->execute();
+
+        $check->bind_result(
+            $foundAppointmentId,
+            $existingAppointmentTime
+        );
+
+        $found = $check->fetch();
+        $check->close();
+
+        if (!$found) {
+            backToAppointments('error', 'Appointment not found.');
+        }
+
+        if ($appointment_time === '') {
+            $appointment_time = normalizeAppointmentTime(
+                $existingAppointmentTime
+            );
+
+            if ($appointment_time === false) {
+                backToAppointments('error', 'Saved appointment time is invalid.');
+            }
+        }
+
+        $check = $conn->prepare(
+            "SELECT appointment_id
+             FROM `Appointment`
+             WHERE doctor_user_id = ?
+             AND appointment_date = ?
+             AND appointment_time = ?
+             AND appointment_id <> ?"
+        );
+
+        $check->bind_param(
+            "issi",
+            $doctor_id,
+            $appointment_date,
+            $appointment_time,
+            $appointment_id
+        );
+
+        $check->execute();
+        $check->store_result();
+
+        $doctorBusy = $check->num_rows > 0;
+        $check->close();
+
+        if ($doctorBusy) {
+            backToAppointments('error', 'Doctor already has an appointment at this time.');
+        }
+
+        $stmt = $conn->prepare(
+            "UPDATE `Appointment`
+             SET
+                patient_user_id = ?,
+                doctor_user_id = ?,
+                appointment_date = ?,
+                appointment_time = ?,
+                reason = ?,
+                status = ?
+             WHERE appointment_id = ?"
+        );
+
+        $stmt->bind_param(
+            "iissssi",
+            $patient_id,
+            $doctor_id,
+            $appointment_date,
+            $appointment_time,
+            $type,
+            $status,
+            $appointment_id
+        );
+
+        $stmt->execute();
+        $stmt->close();
+
+        backToAppointments('updated');
+
+    } catch (Throwable $e) {
+
+        error_log("Appointment Update Error: " . $e->getMessage());
+
+        backToAppointments('error', 'Appointment update failed.');
     }
 }
 
@@ -533,6 +960,7 @@ function createAppointment($conn) {
 // ==========================================
 // DELETE APPOINTMENT
 // ==========================================
+
 function deleteAppointment($conn) {
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -547,9 +975,15 @@ function deleteAppointment($conn) {
     }
 
     try {
-        $stmt = $conn->prepare("DELETE FROM `Appointment` WHERE appointment_id = ?");
+
+        $stmt = $conn->prepare(
+            "DELETE FROM `Appointment`
+             WHERE appointment_id = ?"
+        );
+
         $stmt->bind_param("i", $appointment_id);
         $stmt->execute();
+
         $deleted = $stmt->affected_rows;
         $stmt->close();
 
@@ -561,14 +995,19 @@ function deleteAppointment($conn) {
 
     } catch (Throwable $e) {
 
-        // 1451 = wenath records (prescriptions, reports...) me appointment ekata link wela thiyenawa
-        if ($e instanceof mysqli_sql_exception && (int)$e->getCode() === 1451) {
+        if (
+            $e instanceof mysqli_sql_exception &&
+            (int)$e->getCode() === 1451
+        ) {
             backToAppointments(
                 'error',
-                'This appointment cannot be deleted because other records are linked to it.'
+                'This appointment has linked records and cannot be deleted.'
             );
         }
-        backToAppointments('error', 'Appointment delete failed: ' . $e->getMessage());
+
+        error_log("Appointment Delete Error: " . $e->getMessage());
+
+        backToAppointments('error', 'Appointment delete failed.');
     }
 }
 
@@ -576,59 +1015,222 @@ function deleteAppointment($conn) {
 // ==========================================
 // UPDATE BENEFACTOR DONATION STATUS
 // ==========================================
+
 function updateDonationStatus($conn) {
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-        header("Location: benefactor.php");
-        exit;
+        backToBenefactor('error', 'Invalid request method.');
     }
 
-    if (($_SESSION['role'] ?? '') !== 'staff') {
+    if (
+        !isset($_SESSION['user_id']) ||
+        ($_SESSION['role'] ?? '') !== 'staff'
+    ) {
         header("Location: ../../../login.php");
         exit;
     }
 
-    $donation_id = (int)($_POST['donation_id'] ?? 0);
+    $donation_id = filter_input(
+        INPUT_POST,
+        'donation_id',
+        FILTER_VALIDATE_INT
+    );
+
     $status = $_POST['status'] ?? '';
-    $staff_id = (int)($_SESSION['user_id'] ?? 0);
+    $staff_id = (int)$_SESSION['user_id'];
 
-    if ($donation_id <= 0 || !in_array($status, ['Received', 'Rejected'], true)) {
-        backToBenefactor('error', 'Invalid donation status request.');
+    if (
+        !$donation_id ||
+        !in_array($status, ['Received', 'Rejected'], true)
+    ) {
+        backToBenefactor('error', 'Invalid donation request.');
     }
 
     if ($staff_id <= 0) {
-        $staff_id = currentStaffId($conn);
-    }
-
-    if ($staff_id <= 0) {
-        backToBenefactor('error', 'No staff user could be identified.');
+        backToBenefactor('error', 'Invalid staff account.');
     }
 
     try {
+
         if ($status === 'Received') {
-            $stmt = $conn->prepare(
-                "UPDATE Donation
-                 SET status = ?, received_by_staff_id = ?, received_date = CURDATE()
-                 WHERE donation_id = ? AND status = 'Pending Verification'"
-            );
+            $sql = "
+                UPDATE `Donation`
+                SET
+                    status = ?,
+                    received_by_staff_id = ?,
+                    received_date = CURDATE()
+                WHERE
+                    donation_id = ?
+                    AND status = 'Pending Verification'
+            ";
         } else {
-            $stmt = $conn->prepare(
-                "UPDATE Donation
-                 SET status = ?, received_by_staff_id = ?, received_date = NULL
-                 WHERE donation_id = ? AND status = 'Pending Verification'"
-            );
+            $sql = "
+                UPDATE `Donation`
+                SET
+                    status = ?,
+                    received_by_staff_id = ?,
+                    received_date = NULL
+                WHERE
+                    donation_id = ?
+                    AND status = 'Pending Verification'
+            ";
         }
 
-        $stmt->bind_param("sii", $status, $staff_id, $donation_id);
+        $stmt = $conn->prepare($sql);
+
+        $stmt->bind_param(
+            "sii",
+            $status,
+            $staff_id,
+            $donation_id
+        );
+
         $stmt->execute();
 
-        if ($stmt->affected_rows === 0) {
-            backToBenefactor('error', 'Donation request was not found or is already updated.');
+        $affected = $stmt->affected_rows;
+        $stmt->close();
+
+        if ($affected > 0) {
+            backToBenefactor('donation_updated');
+        } else {
+            backToBenefactor(
+                'error',
+                'Donation not found or already processed.'
+            );
         }
 
-        backToBenefactor('donation_updated');
     } catch (Throwable $e) {
-        backToBenefactor('error', 'Could not update donation request: ' . $e->getMessage());
+
+        error_log("Donation Status Update Error: " . $e->getMessage());
+
+        backToBenefactor(
+            'error',
+            'Donation status update failed.'
+        );
+    }
+}
+
+
+// ==========================================
+// SEND PATIENT SUPPORT REQUEST TO BENEFACTORS
+// ==========================================
+
+function sendSupportRequest($conn) {
+
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        backToBenefactor('error', 'Invalid request method.');
+    }
+
+    if (
+        !isset($_SESSION['user_id']) ||
+        ($_SESSION['role'] ?? '') !== 'staff'
+    ) {
+        header("Location: ../../../login.php");
+        exit;
+    }
+
+    $need_id = filter_input(
+        INPUT_POST,
+        'need_id',
+        FILTER_VALIDATE_INT
+    );
+
+    $message = trim($_POST['message'] ?? '');
+    $staff_id = (int)$_SESSION['user_id'];
+
+    if (!$need_id || $need_id <= 0) {
+        backToBenefactor('error', 'Invalid patient requirement.');
+    }
+
+    if ($staff_id <= 0) {
+        backToBenefactor('error', 'Invalid staff account.');
+    }
+
+    try {
+
+        // Check patient requirement
+        $check = $conn->prepare(
+            "SELECT need_id
+             FROM `patientneed`
+             WHERE need_id = ?"
+        );
+
+        $check->bind_param("i", $need_id);
+        $check->execute();
+        $check->store_result();
+
+        $requirementExists = $check->num_rows > 0;
+        $check->close();
+
+        if (!$requirementExists) {
+            backToBenefactor('error', 'Patient requirement not found.');
+        }
+
+        // Check existing support request
+        $check = $conn->prepare(
+            "SELECT request_id
+             FROM `BenefactorSupportRequest`
+             WHERE need_id = ?"
+        );
+
+        $check->bind_param("i", $need_id);
+        $check->execute();
+        $check->store_result();
+
+        $alreadySent = $check->num_rows > 0;
+        $check->close();
+
+        if ($alreadySent) {
+            backToBenefactor(
+                'error',
+                'A support request has already been sent for this requirement.'
+            );
+        }
+
+        // Save support request
+        $stmt = $conn->prepare(
+            "INSERT INTO `BenefactorSupportRequest`
+            (
+                need_id,
+                created_by_staff_id,
+                message,
+                status
+            )
+            VALUES (?, ?, ?, 'Active')"
+        );
+
+        $stmt->bind_param(
+            "iis",
+            $need_id,
+            $staff_id,
+            $message
+        );
+
+        $stmt->execute();
+        $stmt->close();
+
+        backToBenefactor('request_sent');
+
+    } catch (Throwable $e) {
+
+        error_log(
+            "Benefactor Support Request Error: " . $e->getMessage()
+        );
+
+        if (
+            $e instanceof mysqli_sql_exception &&
+            (int)$e->getCode() === 1062
+        ) {
+            backToBenefactor(
+                'error',
+                'A support request already exists for this requirement.'
+            );
+        }
+
+        backToBenefactor(
+            'error',
+            'Unable to send support request. Please check the database.'
+        );
     }
 }
 
@@ -636,14 +1238,19 @@ function updateDonationStatus($conn) {
 // ==========================================
 // UPDATE STAFF PROFILE
 // ==========================================
+
 function updateStaffProfile($conn) {
 
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SESSION['role'] ?? '') !== 'staff') {
+    if (
+        $_SERVER['REQUEST_METHOD'] !== 'POST' ||
+        ($_SESSION['role'] ?? '') !== 'staff'
+    ) {
         header("Location: ../../../login.php");
         exit;
     }
 
     $staff_id = (int)($_SESSION['user_id'] ?? 0);
+
     $phone = trim($_POST['phone'] ?? '');
     $password = $_POST['password'] ?? '';
     $confirm_password = $_POST['confirm_password'] ?? '';
@@ -662,20 +1269,53 @@ function updateStaffProfile($conn) {
     }
 
     try {
+
         if ($password !== '') {
-            $password_hash = password_hash($password, PASSWORD_DEFAULT);
-            $stmt = $conn->prepare("UPDATE User SET phone = ?, password_hash = ? WHERE user_id = ? AND role = 'staff'");
-            $stmt->bind_param("ssi", $phone, $password_hash, $staff_id);
+
+            $password_hash = password_hash(
+                $password,
+                PASSWORD_DEFAULT
+            );
+
+            $stmt = $conn->prepare(
+                "UPDATE `User`
+                 SET phone = ?, password_hash = ?
+                 WHERE user_id = ? AND role = 'staff'"
+            );
+
+            $stmt->bind_param(
+                "ssi",
+                $phone,
+                $password_hash,
+                $staff_id
+            );
+
         } else {
-            $stmt = $conn->prepare("UPDATE User SET phone = ? WHERE user_id = ? AND role = 'staff'");
-            $stmt->bind_param("si", $phone, $staff_id);
+
+            $stmt = $conn->prepare(
+                "UPDATE `User`
+                 SET phone = ?
+                 WHERE user_id = ? AND role = 'staff'"
+            );
+
+            $stmt->bind_param(
+                "si",
+                $phone,
+                $staff_id
+            );
         }
 
         $stmt->execute();
+        $stmt->close();
+
         backToStaffProfile('msg=profile_updated');
+
     } catch (Throwable $e) {
+
         error_log("Staff Profile Update Error: " . $e->getMessage());
+
         backToStaffProfile('error=update_failed');
     }
 }
+
 ?>

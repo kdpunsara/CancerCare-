@@ -176,7 +176,7 @@ function calculateAge($dob) {
                 <div class="filter-bar">
                     <a href="patients.php" class="filter-btn <?php echo $type_filter === '' ? 'active' : ''; ?>">All Needs</a>
                     <a href="patients.php?type=Financial+Aid" class="filter-btn <?php echo $type_filter === 'Financial Aid' ? 'active' : ''; ?>">Financial Aid</a>
-                    <a href="patients.php?type=Equipment" class="filter-btn <?php echo $type_filter === 'Equipment' ? 'active' : ''; ?>">Equipment / Medication</a>
+                    <a href="patients.php?type=Equipment" class="filter-btn <?php echo $type_filter === 'Equipment' ? 'active' : ''; ?>">Equipment </a>
                 </div>
 
                 <!-- Needs Grid -->
@@ -217,7 +217,7 @@ function calculateAge($dob) {
 
                                 <div class="need-actions">
                                     <a href="make_donation.php?need=<?php echo $need['need_id']; ?>" class="btn-primary" style="flex: 1; text-align: center; text-decoration: none; padding: 10px;">Support This Patient</a>
-                                    <a href="#" class="btn-secondary" style="text-decoration: none; padding: 10px;">View Details</a>
+                                    
                                 </div>
                             </div>
                         <?php endforeach; ?>
