@@ -19,20 +19,59 @@ function e($v)
     return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 }
 
-$search = isset($_GET['search'])
-    ? trim($_GET['search'])
-    : '';
-
+$search = isset($_GET['search']) ? trim($_GET['search']) : '';
+$dischargeFilter = $_GET['discharge_filter'] ?? 'all';
 $msg = $_GET['msg'] ?? '';
 $reason = $_GET['reason'] ?? '';
 
+/*
+|--------------------------------------------------------------------------
+| Update patient discharge status
+|--------------------------------------------------------------------------
+*/
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_discharge_status') {
+    $patientId = filter_input(INPUT_POST, 'patient_id', FILTER_VALIDATE_INT);
+    $newDischargeStatus = $_POST['discharge_status'] ?? '';
+
+    $allowedDischargeStatuses = ['Not Discharged', 'Discharged'];
+
+    if (!$patientId || !in_array($newDischargeStatus, $allowedDischargeStatuses, true)) {
+        header("Location: staff_patient.php?msg=error&reason=" . urlencode("Invalid discharge information."));
+        exit();
+    }
+
+    try {
+        if ($newDischargeStatus === 'Discharged') {
+            $stmt = $conn->prepare("
+                UPDATE Patient
+                SET discharge_status = ?, discharge_date = CURDATE()
+                WHERE user_id = ?
+            ");
+        } else {
+            $stmt = $conn->prepare("
+                UPDATE Patient
+                SET discharge_status = ?, discharge_date = NULL
+                WHERE user_id = ?
+            ");
+        }
+
+        $stmt->bind_param("si", $newDischargeStatus, $patientId);
+        $stmt->execute();
+
+        header("Location: staff_patient.php?msg=discharge_updated");
+        exit();
+    } catch (Throwable $ex) {
+        error_log("Patient discharge update error: " . $ex->getMessage());
+        header("Location: staff_patient.php?msg=error&reason=" . urlencode("Could not update discharge status. Check the database column."));
+        exit();
+    }
+}
 
 /*
 |--------------------------------------------------------------------------
-| Patient + Doctor
+| Patient + Doctor query and filters
 |--------------------------------------------------------------------------
 */
-
 $baseSql = "
     SELECT
         p.*,
@@ -43,45 +82,42 @@ $baseSql = "
         ON d.user_id = p.assigned_doctor
 ";
 
-
-/*
-|--------------------------------------------------------------------------
-| Patient Search
-|--------------------------------------------------------------------------
-*/
+$where = [];
+$params = [];
+$types = '';
 
 if ($search !== '') {
-
-    $stmt = $conn->prepare(
-        $baseSql . "
-        WHERE CONCAT(p.first_name, ' ', p.last_name)
-        LIKE CONCAT('%', ?, '%')
-        ORDER BY p.first_name ASC, p.last_name ASC
-        "
-    );
-
-    if (!$stmt) {
-        die("Query Preparation Failed: " . $conn->error);
-    }
-
-    $stmt->bind_param("s", $search);
-    $stmt->execute();
-
-    $result = $stmt->get_result();
-
-} else {
-
-    $result = $conn->query(
-        $baseSql . "
-        ORDER BY p.first_name ASC, p.last_name ASC
-        "
-    );
-
-    if (!$result) {
-        die("Query Failed: " . $conn->error);
-    }
+    $where[] = "CONCAT(p.first_name, ' ', p.last_name) LIKE CONCAT('%', ?, '%')";
+    $params[] = $search;
+    $types .= 's';
 }
 
+if ($dischargeFilter === 'discharged') {
+    $where[] = "p.discharge_status = 'Discharged'";
+} elseif ($dischargeFilter === 'not_discharged') {
+    $where[] = "(p.discharge_status IS NULL OR p.discharge_status = 'Not Discharged')";
+}
+
+$sql = $baseSql;
+if ($where) {
+    $sql .= " WHERE " . implode(" AND ", $where);
+}
+$sql .= " ORDER BY p.first_name ASC, p.last_name ASC";
+
+if ($params) {
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        die("Query Preparation Failed: " . e($conn->error));
+    }
+    $stmt->bind_param($types, ...$params);
+    $stmt->execute();
+    $result = $stmt->get_result();
+} else {
+    $result = $conn->query($sql);
+    if (!$result) {
+        die("Query Failed: " . e($conn->error));
+    }
+}
 
 /*
 |--------------------------------------------------------------------------
@@ -182,6 +218,38 @@ try {
             color: #991b1b;
         }
 
+        .discharge-form {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            min-width: 145px;
+        }
+
+        .discharge-form select {
+            padding: 7px 9px;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            background: #fff;
+            color: #334155;
+        }
+
+        .discharge-form button {
+            padding: 7px 10px;
+            border: 0;
+            border-radius: 7px;
+            background: #2563eb;
+            color: #fff;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .discharge-date {
+            display: block;
+            margin-top: 4px;
+            color: #64748b;
+            font-size: 12px;
+        }
+
     </style>
 
 </head>
@@ -250,6 +318,7 @@ try {
                     action="staff_patient.php"
                     class="search-box"
                 >
+                    <input type="hidden" name="discharge_filter" value="<?php echo e($dischargeFilter); ?>">
 
                     <input
                         type="text"
@@ -308,6 +377,7 @@ try {
                     class="search-inline"
                     style="width:100%;max-width:400px;"
                 >
+                    <input type="hidden" name="discharge_filter" value="<?php echo e($dischargeFilter); ?>">
 
                     <input
                         type="text"
@@ -319,6 +389,16 @@ try {
 
                 </form>
 
+
+                <!-- DISCHARGE FILTER -->
+                <form method="GET" action="staff_patient.php" style="display:flex;gap:8px;align-items:center;">
+                    <input type="hidden" name="search" value="<?php echo e($search); ?>">
+                    <select name="discharge_filter" class="form-input" onchange="this.form.submit()" style="min-width:190px;">
+                        <option value="all" <?php echo $dischargeFilter === 'all' ? 'selected' : ''; ?>>All Patients</option>
+                        <option value="not_discharged" <?php echo $dischargeFilter === 'not_discharged' ? 'selected' : ''; ?>>Not Discharged</option>
+                        <option value="discharged" <?php echo $dischargeFilter === 'discharged' ? 'selected' : ''; ?>>Discharged</option>
+                    </select>
+                </form>
 
                 <!-- REGISTER -->
 
@@ -346,6 +426,11 @@ try {
 
                 <div class="alert alert-ok">
                     Patient updated successfully.
+                </div>
+
+            <?php elseif ($msg === 'discharge_updated'): ?>
+                <div class="alert alert-ok">
+                    Patient discharge status updated successfully.
                 </div>
 
             <?php elseif ($msg === 'error'): ?>
@@ -419,6 +504,10 @@ try {
 
                                 <th>
                                     STATUS
+                                </th>
+
+                                <th>
+                                    DISCHARGE STATUS
                                 </th>
 
                                 <th>
@@ -680,6 +769,35 @@ try {
                                     </td>
 
 
+                                    <!-- DISCHARGE STATUS -->
+
+                                    <td>
+                                        <?php
+                                        $dischargeStatus = $row['discharge_status'] ?? 'Not Discharged';
+                                        if ($dischargeStatus !== 'Discharged') {
+                                            $dischargeStatus = 'Not Discharged';
+                                        }
+                                        ?>
+
+                                        <form method="POST" action="staff_patient.php" class="discharge-form">
+                                            <input type="hidden" name="action" value="update_discharge_status">
+                                            <input type="hidden" name="patient_id" value="<?php echo (int)$patientId; ?>">
+
+                                            <select name="discharge_status" aria-label="Discharge status for <?php echo e($fullName); ?>">
+                                                <option value="Not Discharged" <?php echo $dischargeStatus === 'Not Discharged' ? 'selected' : ''; ?>>Not Discharged</option>
+                                                <option value="Discharged" <?php echo $dischargeStatus === 'Discharged' ? 'selected' : ''; ?>>Discharged</option>
+                                            </select>
+
+                                            <button type="submit">Save</button>
+                                        </form>
+
+                                        <?php if ($dischargeStatus === 'Discharged' && !empty($row['discharge_date'])): ?>
+                                            <span class="discharge-date">
+                                                <?php echo e(date('d M Y', strtotime($row['discharge_date']))); ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </td>
+
                                     <!-- DOCTOR -->
 
                                     <td>
@@ -732,7 +850,7 @@ try {
                             <tr id="noPatientRow">
 
                                 <td
-                                    colspan="6"
+                                    colspan="7"
                                     style="
                                         text-align:center;
                                         padding:30px;

@@ -21,6 +21,8 @@ if (!$conn) {
     die("Database connection failed.");
 }
 
+$conn->set_charset("utf8mb4");
+
 /* CREATE TABLE IF NOT EXISTS */
 $conn->query("
     CREATE TABLE IF NOT EXISTS DoctorAvailability (
@@ -33,33 +35,45 @@ $conn->query("
         updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
             ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (availability_id),
-        UNIQUE KEY unique_doctor (doctor_id)
+        INDEX idx_doctor_date (doctor_id, available_days)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 ");
+
+/* REDIRECT HELPER */
+function redirectAvailability()
+{
+    header("Location: " . $_SERVER['PHP_SELF']);
+    exit();
+}
 
 /* HANDLE POST REQUESTS */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $action = $_POST['action'] ?? '';
 
-    /* DELETE AVAILABILITY */
+    /* DELETE ONE AVAILABILITY RECORD */
     if ($action === 'delete_availability') {
 
-        $doctorId = filter_var(
-            $_POST['doctor_id'] ?? '',
+        $availabilityId = filter_var(
+            $_POST['availability_id'] ?? '',
             FILTER_VALIDATE_INT
         );
 
-        if (!$doctorId || $doctorId <= 0) {
-            $_SESSION['availability_error'] = "Please select a valid doctor.";
+        if (!$availabilityId || $availabilityId <= 0) {
+
+            $_SESSION['availability_error'] =
+                "Please select a valid availability record.";
+
         } else {
+
             try {
+
                 $stmt = $conn->prepare("
                     DELETE FROM DoctorAvailability
-                    WHERE doctor_id = ?
+                    WHERE availability_id = ?
                 ");
 
-                $stmt->bind_param("i", $doctorId);
+                $stmt->bind_param("i", $availabilityId);
                 $stmt->execute();
 
                 if ($stmt->affected_rows > 0) {
@@ -67,25 +81,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         "Doctor availability deleted successfully.";
                 } else {
                     $_SESSION['availability_error'] =
-                        "No availability record found.";
+                        "Availability record not found.";
                 }
 
                 $stmt->close();
 
-            } catch (mysqli_sql_exception $e) {
+            } catch (Throwable $e) {
+
+                error_log("Availability Delete Error: " . $e->getMessage());
+
                 $_SESSION['availability_error'] =
-                    "Delete failed: " . $e->getMessage();
+                    "Unable to delete availability.";
             }
         }
 
-        header("Location: " . $_SERVER['PHP_SELF']);
-        exit();
+        redirectAvailability();
     }
 
     /* ADD / UPDATE AVAILABILITY */
     if ($action === 'update_availability') {
 
         $errorMessage = '';
+
+        $availabilityId = filter_var(
+            $_POST['availability_id'] ?? '0',
+            FILTER_VALIDATE_INT
+        );
+
+        $availabilityId = $availabilityId ? (int)$availabilityId : 0;
 
         $doctorId = filter_var(
             $_POST['doctor_id'] ?? '',
@@ -97,14 +120,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $endTime = trim($_POST['end_time'] ?? '');
         $status = trim($_POST['status'] ?? '');
 
-        /* Validate doctor */
+        /* VALIDATE DOCTOR */
         if (!$doctorId || $doctorId <= 0) {
             $errorMessage = "Please select a valid doctor.";
         }
 
-        /* Validate date */
+        /* VALIDATE DATE */
         if ($errorMessage === '') {
-            $dateObject = DateTime::createFromFormat('!Y-m-d', $availableDate);
+
+            $dateObject = DateTime::createFromFormat(
+                '!Y-m-d',
+                $availableDate
+            );
 
             if (
                 !$dateObject ||
@@ -114,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        /* Validate times */
+        /* VALIDATE TIME */
         if ($errorMessage === '') {
 
             $timePattern = '/^(?:[01]\d|2[0-3]):[0-5]\d$/';
@@ -127,12 +154,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if ($errorMessage === '' && $startTime >= $endTime) {
-            $errorMessage = "End time must be later than start time.";
+        if (
+            $errorMessage === '' &&
+            $startTime >= $endTime
+        ) {
+            $errorMessage =
+                "End time must be later than start time.";
         }
 
-        /* Validate status */
-        $allowedStatuses = ['Available', 'Limited', 'Not Today'];
+        /* VALIDATE STATUS */
+        $allowedStatuses = [
+            'Available',
+            'Limited',
+            'Not Today'
+        ];
 
         if (
             $errorMessage === '' &&
@@ -141,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errorMessage = "Invalid status.";
         }
 
-        /* Check doctor exists */
+        /* CHECK DOCTOR EXISTS */
         if ($errorMessage === '') {
 
             $checkDoctor = $conn->prepare("
@@ -162,32 +197,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $checkDoctor->close();
         }
 
-        if ($errorMessage === '') {
+        try {
 
-            try {
+            if ($errorMessage === '') {
 
-                /* Find existing record */
-                $existingStmt = $conn->prepare("
-                    SELECT availability_id
-                    FROM DoctorAvailability
-                    WHERE doctor_id = ?
-                    ORDER BY availability_id DESC
-                    LIMIT 1
-                ");
+                /* IF EDITING, CHECK RECORD BELONGS TO SELECTED DOCTOR */
+                if ($availabilityId > 0) {
 
-                $existingStmt->bind_param("i", $doctorId);
-                $existingStmt->execute();
+                    $checkRecord = $conn->prepare("
+                        SELECT availability_id
+                        FROM DoctorAvailability
+                        WHERE availability_id = ?
+                        AND doctor_id = ?
+                        LIMIT 1
+                    ");
 
-                $existingResult = $existingStmt->get_result();
-                $existingRecord = $existingResult->fetch_assoc();
+                    $checkRecord->bind_param(
+                        "ii",
+                        $availabilityId,
+                        $doctorId
+                    );
 
-                $existingStmt->close();
+                    $checkRecord->execute();
+                    $checkRecord->store_result();
 
-                $existingId = $existingRecord
-                    ? (int)$existingRecord['availability_id']
-                    : 0;
+                    if ($checkRecord->num_rows === 0) {
+                        $errorMessage =
+                            "Availability record not found.";
+                    }
 
-                /* Check overlapping schedule */
+                    $checkRecord->close();
+                }
+            }
+
+            /* CHECK OVERLAPPING TIMES ON SAME DATE */
+            if ($errorMessage === '') {
+
                 $conflictStmt = $conn->prepare("
                     SELECT availability_id
                     FROM DoctorAvailability
@@ -205,92 +250,100 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $availableDate,
                     $endTime,
                     $startTime,
-                    $existingId
+                    $availabilityId
                 );
 
                 $conflictStmt->execute();
-                $conflictResult = $conflictStmt->get_result();
+                $conflictStmt->store_result();
 
-                if ($conflictResult->num_rows > 0) {
-                    $errorMessage =
-                        "This doctor already has an overlapping schedule on this date.";
-                }
+                $hasConflict = $conflictStmt->num_rows > 0;
 
                 $conflictStmt->close();
 
-                if ($errorMessage === '') {
-
-                    if ($existingId > 0) {
-
-                        /* UPDATE EXISTING RECORD */
-                        $updateStmt = $conn->prepare("
-                            UPDATE DoctorAvailability
-                            SET
-                                available_days = ?,
-                                start_time = ?,
-                                end_time = ?,
-                                status = ?
-                            WHERE availability_id = ?
-                        ");
-
-                        $updateStmt->bind_param(
-                            "ssssi",
-                            $availableDate,
-                            $startTime,
-                            $endTime,
-                            $status,
-                            $existingId
-                        );
-
-                        $updateStmt->execute();
-                        $updateStmt->close();
-
-                        $_SESSION['availability_success'] =
-                            "Doctor availability updated successfully.";
-
-                    } else {
-
-                        /* INSERT NEW RECORD */
-                        $insertStmt = $conn->prepare("
-                            INSERT INTO DoctorAvailability
-                            (
-                                doctor_id,
-                                available_days,
-                                start_time,
-                                end_time,
-                                status
-                            )
-                            VALUES (?, ?, ?, ?, ?)
-                        ");
-
-                        $insertStmt->bind_param(
-                            "issss",
-                            $doctorId,
-                            $availableDate,
-                            $startTime,
-                            $endTime,
-                            $status
-                        );
-
-                        $insertStmt->execute();
-                        $insertStmt->close();
-
-                        $_SESSION['availability_success'] =
-                            "Doctor availability added successfully.";
-                    }
+                if ($hasConflict) {
+                    $errorMessage =
+                        "This doctor already has an overlapping schedule on this date.";
                 }
-
-            } catch (mysqli_sql_exception $e) {
-                $errorMessage = "Failed to save availability: " . $e->getMessage();
             }
+
+            /* SAVE AVAILABILITY */
+            if ($errorMessage === '') {
+
+                if ($availabilityId > 0) {
+
+                    /* UPDATE SELECTED RECORD ONLY */
+                    $stmt = $conn->prepare("
+                        UPDATE DoctorAvailability
+                        SET
+                            doctor_id = ?,
+                            available_days = ?,
+                            start_time = ?,
+                            end_time = ?,
+                            status = ?
+                        WHERE availability_id = ?
+                    ");
+
+                    $stmt->bind_param(
+                        "issssi",
+                        $doctorId,
+                        $availableDate,
+                        $startTime,
+                        $endTime,
+                        $status,
+                        $availabilityId
+                    );
+
+                    $stmt->execute();
+                    $stmt->close();
+
+                    $_SESSION['availability_success'] =
+                        "Doctor availability updated successfully.";
+
+                } else {
+
+                    /* INSERT NEW RECORD */
+                    $stmt = $conn->prepare("
+                        INSERT INTO DoctorAvailability
+                        (
+                            doctor_id,
+                            available_days,
+                            start_time,
+                            end_time,
+                            status
+                        )
+                        VALUES (?, ?, ?, ?, ?)
+                    ");
+
+                    $stmt->bind_param(
+                        "issss",
+                        $doctorId,
+                        $availableDate,
+                        $startTime,
+                        $endTime,
+                        $status
+                    );
+
+                    $stmt->execute();
+                    $stmt->close();
+
+                    $_SESSION['availability_success'] =
+                        "New doctor availability added successfully.";
+                }
+            }
+
+        } catch (Throwable $e) {
+
+            error_log("Availability Save Error: " . $e->getMessage());
+
+            $errorMessage =
+                "Failed to save availability. Please check the database.";
         }
 
         if ($errorMessage !== '') {
             $_SESSION['availability_error'] = $errorMessage;
         }
 
-        header("Location: " . $_SERVER['PHP_SELF']);
-        exit();
+        redirectAvailability();
     }
 }
 
@@ -306,36 +359,47 @@ unset(
 /* LOAD DOCTORS */
 $doctors = [];
 
-$sql = "
+$result = $conn->query("
     SELECT
-        d.user_id,
-        d.first_name,
-        d.last_name,
-        d.specialization,
-        da.availability_id,
-        da.available_days,
-        da.start_time,
-        da.end_time,
-        da.status
-    FROM Doctor d
-    LEFT JOIN DoctorAvailability da
-        ON da.doctor_id = d.user_id
-    ORDER BY d.first_name ASC, d.last_name ASC
-";
-
-$result = $conn->query($sql);
+        user_id,
+        first_name,
+        last_name,
+        specialization
+    FROM Doctor
+    ORDER BY first_name ASC, last_name ASC
+");
 
 while ($row = $result->fetch_assoc()) {
     $doctors[] = $row;
 }
 
-/* ONLY DOCTORS WITH SAVED AVAILABILITY */
+/* LOAD ALL AVAILABILITY RECORDS */
 $availableDoctors = [];
 
-foreach ($doctors as $doctor) {
-    if (!empty($doctor['availability_id'])) {
-        $availableDoctors[] = $doctor;
-    }
+$sql = "
+    SELECT
+        da.availability_id,
+        da.doctor_id,
+        da.available_days,
+        da.start_time,
+        da.end_time,
+        da.status,
+        d.first_name,
+        d.last_name,
+        d.specialization
+    FROM DoctorAvailability da
+    INNER JOIN Doctor d
+        ON d.user_id = da.doctor_id
+    ORDER BY
+        da.available_days ASC,
+        da.start_time ASC,
+        d.first_name ASC
+";
+
+$result = $conn->query($sql);
+
+while ($row = $result->fetch_assoc()) {
+    $availableDoctors[] = $row;
 }
 
 /* TODAY */
@@ -419,17 +483,14 @@ function statusClass($status)
     border: 1px solid #fecaca;
 }
 
-/* REDUCE EXTRA SPACE BETWEEN FILTERS AND CONTENT */
 .page-toolbar {
     margin-bottom: 12px !important;
 }
 
-/* REDUCE SPACE BEFORE AVAILABLE DOCTORS */
 .available-doctors-widget {
     margin-top: 12px !important;
 }
 
-/* NOTIFICATION BELL ICON */
 .notification-button {
     position: relative;
     display: inline-flex;
@@ -468,7 +529,6 @@ function statusClass($status)
     border-radius: 50%;
 }
 
-/* KEEP TOPBAR ITEMS ALIGNED */
 .topbar-right {
     display: flex;
     align-items: center;
@@ -503,7 +563,6 @@ require __DIR__ . '/sidebar.php';
             <input type="text" placeholder="Search doctors..." id="topSearch">
         </div>
 
-        <!-- NOTIFICATION BELL -->
         <button
             class="notification-button"
             type="button"
@@ -584,9 +643,9 @@ require __DIR__ . '/sidebar.php';
 
     <div class="widget-header">
         <div>
-            <h3>Update Doctor Availability</h3>
+            <h3 id="formHeading">Add Doctor Availability</h3>
             <p style="color:var(--gray-500);font-size:0.82rem;">
-                Update available date and consultation time
+                Add different available dates and consultation times for each doctor
             </p>
         </div>
     </div>
@@ -594,6 +653,13 @@ require __DIR__ . '/sidebar.php';
     <form id="availabilityForm" method="POST" action="doctor_availability.php">
 
         <input type="hidden" name="action" value="update_availability">
+
+        <input
+            type="hidden"
+            name="availability_id"
+            id="availabilityId"
+            value="0"
+        >
 
         <div style="
             display:grid;
@@ -611,7 +677,7 @@ require __DIR__ . '/sidebar.php';
                     <option value="">Select Doctor</option>
 
                     <?php foreach ($doctors as $doctor): ?>
-                        <option value="<?= htmlspecialchars($doctor['user_id']) ?>">
+                        <option value="<?= (int)$doctor['user_id'] ?>">
                             Dr. <?= htmlspecialchars(
                                 $doctor['first_name'] . ' ' . $doctor['last_name']
                             ) ?>
@@ -688,8 +754,8 @@ require __DIR__ . '/sidebar.php';
             flex-wrap:wrap;
         ">
 
-            <button type="submit" class="btn btn-primary">
-                Update Schedule
+            <button type="submit" class="btn btn-primary" id="submitButton">
+                Add Availability
             </button>
 
             <button type="button" class="btn btn-outline" id="clearForm">
@@ -711,8 +777,8 @@ require __DIR__ . '/sidebar.php';
 
         <input
             type="hidden"
-            name="doctor_id"
-            id="deleteDoctorId"
+            name="availability_id"
+            id="deleteAvailabilityId"
         >
     </form>
 
@@ -723,14 +789,14 @@ require __DIR__ . '/sidebar.php';
 
     <div class="widget-header">
         <div>
-            <h3>Available Doctors</h3>
+            <h3>Doctor Availability Schedules</h3>
             <p style="color:var(--gray-500);font-size:0.82rem;">
-                Doctors currently available for patient appointments
+                All saved doctor consultation schedules
             </p>
         </div>
 
         <span class="form-badge" id="doctorCount">
-            <?= count($availableDoctors) ?> Doctors
+            <?= count($availableDoctors) ?> Schedules
         </span>
     </div>
 
@@ -756,7 +822,8 @@ require __DIR__ . '/sidebar.php';
                 <?php foreach ($availableDoctors as $doctor): ?>
 
                     <?php
-                    $doctorId = $doctor['user_id'];
+                    $doctorId = (int)$doctor['doctor_id'];
+                    $availabilityId = (int)$doctor['availability_id'];
 
                     $doctorName = 'Dr. ' .
                         $doctor['first_name'] . ' ' .
@@ -774,7 +841,8 @@ require __DIR__ . '/sidebar.php';
                     ?>
 
                     <tr
-                        data-doctor-id="<?= htmlspecialchars($doctorId) ?>"
+                        data-availability-id="<?= $availabilityId ?>"
+                        data-doctor-id="<?= $doctorId ?>"
                         data-doctor="<?= htmlspecialchars($doctorName) ?>"
                         data-department="<?= htmlspecialchars($doctor['specialization'] ?? '') ?>"
                     >
@@ -818,9 +886,17 @@ require __DIR__ . '/sidebar.php';
                             <button
                                 class="btn btn-outline btn-sm edit-doctor"
                                 type="button"
-                                data-doctor-id="<?= htmlspecialchars($doctorId) ?>"
+                                data-availability-id="<?= $availabilityId ?>"
                             >
                                 Edit
+                            </button>
+
+                            <button
+                                class="btn btn-outline btn-sm delete-doctor"
+                                type="button"
+                                data-availability-id="<?= $availabilityId ?>"
+                            >
+                                Delete
                             </button>
                         </td>
 
@@ -832,7 +908,7 @@ require __DIR__ . '/sidebar.php';
 
                 <tr>
                     <td colspan="6" style="text-align:center;">
-                        No doctors currently available.
+                        No doctor availability schedules found.
                     </td>
                 </tr>
 
@@ -908,7 +984,10 @@ require __DIR__ . '/sidebar.php';
 
                         <p>
                             <?= htmlspecialchars($doctor['specialization'] ?? '') ?>
-                            · Consultation available
+                            · Consultation available until
+                            <?= htmlspecialchars(
+                                formatDoctorTime($doctor['end_time'])
+                            ) ?>
                         </p>
                     </div>
 
@@ -941,30 +1020,24 @@ require __DIR__ . '/sidebar.php';
 
 <script>
 
-/* DOCTOR DATA FROM DATABASE */
-const doctors = {
+/* AVAILABILITY DATA */
+const schedules = {
 
-<?php foreach ($doctors as $doctor): ?>
+<?php foreach ($availableDoctors as $doctor): ?>
 
-    <?= json_encode((string)$doctor['user_id']) ?>: {
+    <?= json_encode((string)$doctor['availability_id']) ?>: {
 
-        date: <?= json_encode($doctor['available_days'] ?? '') ?>,
+        id: <?= (int)$doctor['availability_id'] ?>,
 
-        start: <?= json_encode(
-            $doctor['start_time']
-                ? substr($doctor['start_time'], 0, 5)
-                : ''
-        ) ?>,
+        doctorId: <?= json_encode((string)$doctor['doctor_id']) ?>,
 
-        end: <?= json_encode(
-            $doctor['end_time']
-                ? substr($doctor['end_time'], 0, 5)
-                : ''
-        ) ?>,
+        date: <?= json_encode($doctor['available_days']) ?>,
 
-        status: <?= json_encode($doctor['status'] ?? 'Available') ?>,
+        start: <?= json_encode(substr($doctor['start_time'], 0, 5)) ?>,
 
-        hasAvailability: <?= !empty($doctor['availability_id']) ? 'true' : 'false' ?>
+        end: <?= json_encode(substr($doctor['end_time'], 0, 5)) ?>,
+
+        status: <?= json_encode($doctor['status']) ?>
 
     },
 
@@ -974,30 +1047,54 @@ const doctors = {
 
 /* FORM ELEMENTS */
 const form = document.getElementById("availabilityForm");
+const availabilityId = document.getElementById("availabilityId");
 const doctorSelect = document.getElementById("doctorSelect");
 const availableDate = document.getElementById("availableDate");
 const startTime = document.getElementById("startTime");
 const endTime = document.getElementById("endTime");
 const statusInput = document.getElementById("statusInput");
 
-/* EDIT BUTTON - LOAD EXISTING DETAILS */
+/* RESET FORM */
+function resetAvailabilityForm() {
+
+    form.reset();
+
+    availabilityId.value = "0";
+
+    statusInput.value = "Available";
+
+    document.getElementById("formHeading").textContent =
+        "Add Doctor Availability";
+
+    document.getElementById("submitButton").textContent =
+        "Add Availability";
+}
+
+/* EDIT SELECTED SCHEDULE */
 document.querySelectorAll(".edit-doctor").forEach(button => {
 
     button.addEventListener("click", function() {
 
-        const id = this.dataset.doctorId;
-        const doctor = doctors[id];
+        const id = this.dataset.availabilityId;
+        const schedule = schedules[id];
 
-        if (!doctor) {
-            alert("Doctor details not found.");
+        if (!schedule) {
+            alert("Availability details not found.");
             return;
         }
 
-        doctorSelect.value = id;
-        availableDate.value = doctor.date || "";
-        startTime.value = doctor.start || "";
-        endTime.value = doctor.end || "";
-        statusInput.value = doctor.status || "Available";
+        availabilityId.value = schedule.id;
+        doctorSelect.value = schedule.doctorId;
+        availableDate.value = schedule.date;
+        startTime.value = schedule.start;
+        endTime.value = schedule.end;
+        statusInput.value = schedule.status;
+
+        document.getElementById("formHeading").textContent =
+            "Edit Doctor Availability";
+
+        document.getElementById("submitButton").textContent =
+            "Update Availability";
 
         form.scrollIntoView({
             behavior: "smooth",
@@ -1008,60 +1105,55 @@ document.querySelectorAll(".edit-doctor").forEach(button => {
 
 });
 
-/* DOCTOR SELECT CHANGE */
-doctorSelect.addEventListener("change", function() {
+/* DELETE SELECTED SCHEDULE */
+document.querySelectorAll(".delete-doctor").forEach(button => {
 
-    const id = this.value;
+    button.addEventListener("click", function() {
 
-    if (!id) {
-        availableDate.value = "";
-        startTime.value = "";
-        endTime.value = "";
-        statusInput.value = "Available";
-        return;
-    }
+        const id = this.dataset.availabilityId;
 
-    const doctor = doctors[id];
+        if (!schedules[id]) {
+            alert("Availability record not found.");
+            return;
+        }
 
-    if (doctor && doctor.hasAvailability) {
+        const confirmation = confirm(
+            "Are you sure you want to delete this availability schedule?"
+        );
 
-        availableDate.value = doctor.date || "";
-        startTime.value = doctor.start || "";
-        endTime.value = doctor.end || "";
-        statusInput.value = doctor.status || "Available";
+        if (!confirmation) {
+            return;
+        }
 
-    } else {
+        document.getElementById("deleteAvailabilityId").value = id;
 
-        availableDate.value = "";
-        startTime.value = "";
-        endTime.value = "";
-        statusInput.value = "Available";
+        document.getElementById("deleteAvailabilityForm").submit();
 
-    }
+    });
 
 });
 
-/* CLEAR BUTTON - DELETE SELECTED DOCTOR AVAILABILITY */
+/* DOCTOR CHANGE - PREPARE NEW SCHEDULE */
+doctorSelect.addEventListener("change", function() {
+
+    availabilityId.value = "0";
+
+    availableDate.value = "";
+    startTime.value = "";
+    endTime.value = "";
+    statusInput.value = "Available";
+
+    document.getElementById("formHeading").textContent =
+        "Add Doctor Availability";
+
+    document.getElementById("submitButton").textContent =
+        "Add Availability";
+
+});
+
+/* CLEAR FORM */
 document.getElementById("clearForm").addEventListener("click", function() {
-
-    const selectedDoctor = doctorSelect.value;
-
-    if (!selectedDoctor) {
-        alert("Please select a doctor first.");
-        return;
-    }
-
-    const confirmation = confirm(
-        "Are you sure you want to delete this doctor's availability?"
-    );
-
-    if (!confirmation) {
-        return;
-    }
-
-    document.getElementById("deleteDoctorId").value = selectedDoctor;
-    document.getElementById("deleteAvailabilityForm").submit();
-
+    resetAvailabilityForm();
 });
 
 /* FORM VALIDATION */
@@ -1141,7 +1233,7 @@ function filterDoctors() {
     });
 
     document.getElementById("doctorCount").textContent =
-        visibleCount + " Doctors";
+        visibleCount + " Schedules";
 
 }
 
@@ -1158,6 +1250,7 @@ document.getElementById("availabilityFilter")
 document.getElementById("topSearch").addEventListener("input", function() {
 
     document.getElementById("doctorSearch").value = this.value;
+
     filterDoctors();
 
 });
