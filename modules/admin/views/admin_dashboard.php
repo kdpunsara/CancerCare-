@@ -69,17 +69,10 @@ $monthly_reports = intval($stmt_rep->get_result()->fetch_assoc()['c']);
                             </div>
                             <span class="link-action">Open</span>
                         </a>
-                        <a class="appointment-item" href="operations.html">
+                        <a class="appointment-item" href="analytics.php">
                             <div class="appointment-info">
-                                <p class="appointment-name">Monitor Operations</p>
-                                <p class="appointment-desc">Track donations and pharmacy activity</p>
-                            </div>
-                            <span class="link-action">Open</span>
-                        </a>
-                        <a class="appointment-item" href="analytics.html">
-                            <div class="appointment-info">
-                                <p class="appointment-name">Generate Analytics</p>
-                                <p class="appointment-desc">View usage, medical report and donation analytics</p>
+                                <p class="appointment-name">Generate Reports</p>
+                                <p class="appointment-desc">Export operational and analytical reports for the hospital system</p>
                             </div>
                             <span class="link-action">Open</span>
                         </a>
